@@ -355,6 +355,14 @@ aws s3api head-object --bucket "$BUCKET" --key "$KEY" --version-id "$VERSION" --
 aws s3api get-object --bucket "$BUCKET" --key "$KEY" --version-id "$VERSION" --region "$REGION" ./recovered-file
 ```
 
+A file renamed while its cloud copy was in GLACIER/DEEP_ARCHIVE keeps its
+earlier name in the cloud (a **Kept Cloud Key**,
+[ADR-0057](adr/0057-a-rename-of-a-cold-current-keeps-its-cloud-key.md)) until a
+later storage-class change moves it: this route recovers it under that earlier
+name. If another file later took that name, the renamed file is an older
+VersionId of the same key, which `aws s3 cp` skips: find it with
+`list-object-versions`.
+
 Inspect current versions/Delete Markers when a replacement was interrupted;
 **preserve every version while diagnosing**. No command above removes cloud
 content. Listing is not permission to purge “extras” based on a stale catalog.

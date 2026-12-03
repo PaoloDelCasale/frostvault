@@ -748,9 +748,12 @@ class UploadProvenanceWorkerTests(UploadProvenanceWorkerCase):
         foreign_job = self.queue_path("report.txt")
         self.run_job(foreign_job)
         # The renamed file's keeper still sits at the old key: the foreign
-        # upload never adopts or deletes it, and its own write is retained.
-        self.assertNotEqual(self.row(foreign_job)["status"], "completed")
+        # upload never adopts or deletes it and, as a known version of another
+        # Vault File, never blocks on it either: both files are protected
+        # (#877, ADR-0057).
+        self.assertEqual(self.row(foreign_job)["status"], "completed")
         self.assertEqual(self.provider.deletes, 0)
+        self.assertIn((self.key, keeper_version), self.provider.objects)
         foreign_writes = set(self.provider.objects) - {(self.key, keeper_version)}
         self.assertEqual(len(foreign_writes), 1)
         with self.database.connect() as connection:
@@ -761,6 +764,9 @@ class UploadProvenanceWorkerTests(UploadProvenanceWorkerCase):
         # Whatever the rename does, another file's write is never deleted.
         self.assertTrue(foreign_writes <= set(self.provider.objects))
         self.assertTrue(foreign_writes.isdisjoint(self.provider.deleted))
+        # The rename copied the warm keeper and removed exactly its old version.
+        self.assertEqual(self.row(job)["status"], "completed")
+        self.assertEqual(self.provider.deleted, [(self.key, keeper_version)])
 
     def test_marker_never_bypasses_replacement_consent(self):
         self.provider.markers[self.key,"marker"] = True

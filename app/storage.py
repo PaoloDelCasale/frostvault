@@ -4146,6 +4146,10 @@ def process_rename(job: dict[str, Any]) -> None:
     token, becomes Current only once verified, and the previous key's version
     is removed only afterwards by exact cleanup. The Local Copy is matched to
     it only through a fresh digest of the real local bytes.
+
+    A Current in a cold class (GLACIER, DEEP_ARCHIVE) that is not restored
+    keeps its cloud key (#877, ADR-0057): the Job completes after the HEAD of
+    the exact Current, with no restore, no copy attempt and no Problem.
     """
     from .services import copy_provenance
     from .services.upload_provenance import UploadBlocked
@@ -4162,10 +4166,12 @@ def process_rename(job: dict[str, Any]) -> None:
         else:
             raise UploadBlocked("identity_changed")
     except copy_provenance.CopyNeedsRestore as exc:
-        # A cold Current is never warmed implicitly by a rename.
-        raise RuntimeError(
-            f"The current Archive Version is in {exc.storage_class}: restore it "
-            "explicitly, then retry the rename") from exc
+        # A cold Current is never warmed implicitly by a rename: it keeps its
+        # cloud key, protected as before (Kept Cloud Key, ADR-0057).
+        _clear_upload_reconciliation_problem(job)
+        set_job(job["id"], "completed", message_key="job.rename_key_kept",
+                message_params={"storage_class": exc.storage_class})
+        return
     except Exception as exc:
         _copy_blocked(job, exc)
         raise

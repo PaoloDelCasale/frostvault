@@ -162,6 +162,12 @@ _Avoid_: Archived File, object, path
 The ordered names and locations held by a Vault File over time.
 _Avoid_: Alias list, current path
 
+**Kept Cloud Key**:
+The earlier name under which a Vault File's Current stays in the cloud after a
+confirmed rename, because moving it would need a restore from a cold storage
+class. The file stays protected; only its cloud name lags its current path.
+_Avoid_: Stale key, failed rename
+
 **Local Copy**:
 The observed filesystem representation of a Vault File, including its last known
 content fingerprint even when it is no longer present.

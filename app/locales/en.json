@@ -400,6 +400,7 @@
   "api.cloud_purge_selection_changed": "The selection changed since the preview. Review the preview again before confirming.",
   "job.rename_verified": "Rename verified at the new cloud key",
   "job.rename_key_matches": "Cloud key already matches the current path",
+  "job.rename_key_kept": "Cloud key kept: the Current is in {storage_class}",
   "operation.pending_approval": "Awaiting approval",
   "ui.vault_create.title": "New Vault",
   "ui.vault_create.subtitle": "Create a private archive for {name}.",

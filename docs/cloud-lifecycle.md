@@ -87,6 +87,17 @@ Storage plans, minimum storage durations, Retention Lock, cloud deletion, Mirror
   up the old key (permanently under Current Snapshot). Ambiguous matches stay new
   files; no cloud content is deleted on their behalf. Path History is internal,
   not a UI action, and there is no manual rename confirmation.
+- A renamed file whose Current is in GLACIER or DEEP_ARCHIVE and not restored
+  keeps its cloud key (a **Kept Cloud Key**,
+  [ADR-0057](adr/0057-a-rename-of-a-cold-current-keeps-its-cloud-key.md)): the
+  rename Job completes with "Cloud key kept", without a restore or a copy, and
+  the file stays protected under its earlier name in the cloud. A restore is
+  never started for a rename. A later storage-class change of that file (manual
+  or a Vault move) copies it straight to the key of its current path in the
+  target class. A new file that later appears at the earlier path is uploaded to
+  the same key, as another version; neither file replaces the other. Emergency
+  recovery without the catalog finds the renamed file under its earlier name
+  (see [Metadata backups](metadata-backups.md#emergency-route-files-only)).
 - Archive statistics, file-state badges, and Job progress refresh automatically
   while background operations are active.
 
