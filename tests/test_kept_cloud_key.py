@@ -195,6 +195,37 @@ class KeptCloudKeyTests(CopyWorkerFixture):
         self.assertEqual((self.provider.restores, self.provider.copies), ({}, 0))
         self.assert_kept(before)
 
+    def test_a_storage_class_copy_targets_only_its_own_key_or_the_current_paths(self) -> None:
+        # Migration 0020: the copy guard of the catalog, not only the worker.
+        before = self.kept("DEEP_ARCHIVE")
+        with self.db() as connection:
+            job_id = connection.execute(
+                "INSERT INTO jobs(vault_id, file_id, archive_version_id, action, status, origin) "
+                "VALUES (2, %s, %s, 'storage-class', 'queued', 'manual') RETURNING id",
+                (self.file_id, before["id"])).fetchone()["id"]
+            file = connection.execute("SELECT path, path_since FROM files WHERE id=%s",
+                                      (self.file_id,)).fetchone()
+            vault = connection.execute("SELECT source_root FROM vaults WHERE id=2").fetchone()
+
+        def attempt(destination: str) -> None:
+            with self.db() as connection:
+                connection.execute(
+                    """INSERT INTO copy_attempts(
+                           vault_id, file_id, job_id, purpose, source_key, source_provider_version_id,
+                           destination_key, storage_class, size, plaintext_sha256, path, path_since,
+                           source_root, provider, inventory_versions, inventory_markers)
+                       VALUES (2, %s, %s, 'storage-class', %s, %s, %s, 'STANDARD', %s, %s, %s, %s,
+                               %s, 'test', '{}', '{}')""",
+                    (self.file_id, job_id, self.old_key, before["provider_version_id"], destination,
+                     before["size"], bytes(before["plaintext_sha256"]), file["path"],
+                     file["path_since"], vault["source_root"]))
+                connection.rollback()
+
+        attempt(self.old_key)  # in place
+        attempt(self.key)  # to the current path's key
+        with self.assertRaisesRegex(Exception, "verified Current of its own Vault File"):
+            attempt(f"vaults/{self.uuid}/elsewhere.txt")
+
     # -- a new file at the old path ------------------------------------------
 
     def test_a_new_file_at_the_old_path_uploads_beside_the_kept_current(self) -> None:
