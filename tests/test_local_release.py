@@ -92,10 +92,26 @@ class LocalReleasePolicyTests(unittest.TestCase):
                 args = dict(verified_at=old.isoformat(), content_observed_at=old.isoformat(),
                             local_mtime_ns=int(old.timestamp() * 1e9), recovered_at=old.isoformat())
                 args[field] = int(fresh.timestamp() * 1e9) if field == "local_mtime_ns" else fresh.isoformat()
+                if field == "local_mtime_ns":
+                    # An mtime later than the content observation is ignored
+                    # (#878): it counts only when no observation is known.
+                    args["content_observed_at"] = None
                 due = fresh + timedelta(days=days)
                 with self.subTest(days=days, field=field):
                     self.assertFalse(local_cleanup_is_due(**args, retention_days=days, now=due - timedelta(microseconds=1)))
                     self.assertTrue(local_cleanup_is_due(**args, retention_days=days, now=due))
+
+    def test_an_mtime_later_than_the_content_observation_never_delays_release(self):
+        """#878: a future mtime (bad clock, metadata from EXIF) is not a later change."""
+        observed = datetime(2026, 11, 30, tzinfo=timezone.utc)
+        future = int(datetime(2031, 1, 1, tzinfo=timezone.utc).timestamp() * 1e9)
+        for days in LOCAL_RELEASE_PERIODS:
+            due = observed + timedelta(days=days)
+            args = dict(verified_at=observed.isoformat(), content_observed_at=observed.isoformat(),
+                        local_mtime_ns=future, retention_days=days)
+            with self.subTest(days=days):
+                self.assertFalse(local_cleanup_is_due(**args, now=due - timedelta(microseconds=1)))
+                self.assertTrue(local_cleanup_is_due(**args, now=due))
 
     def test_absent_volume_never_queues_automatic_release(self):
         connection = MagicMock()

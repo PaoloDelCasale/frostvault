@@ -12,7 +12,7 @@ import hashlib
 import os
 import threading
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -163,6 +163,82 @@ class StabilityWindowTests(unittest.TestCase):
         self.assertTrue(
             file_is_stable(mtime_ns=mtime_ns, now=at_window, stability_seconds=300)
         )
+
+
+def _ns(moment: datetime) -> int:
+    return int(moment.timestamp() * 1e9)
+
+
+class FutureModificationTimeTests(unittest.TestCase):
+    """#878: an mtime later than the content observation never extends a window."""
+
+    OBSERVED = datetime(2026, 11, 30, 12, 7, tzinfo=timezone.utc)
+    FUTURE = datetime(2026, 12, 7, 11, 6, 16, tzinfo=timezone.utc)
+
+    def test_local_change_at_ignores_an_mtime_later_than_the_observation(self) -> None:
+        from app.services.operation_policies import local_change_at
+        self.assertEqual(local_change_at(_ns(self.FUTURE), self.OBSERVED), self.OBSERVED)
+        self.assertEqual(local_change_at(_ns(self.FUTURE), self.OBSERVED.isoformat()), self.OBSERVED)
+        # An older mtime is covered by the observation, which every change renews.
+        self.assertEqual(local_change_at(_ns(datetime(2020, 1, 1, tzinfo=timezone.utc)), self.OBSERVED),
+                         self.OBSERVED)
+        # Without an observation the mtime alone counts, as before; never ``now``.
+        self.assertEqual(local_change_at(_ns(self.FUTURE), None), self.FUTURE)
+        self.assertEqual(local_change_at(None, self.OBSERVED), self.OBSERVED)
+        self.assertIsNone(local_change_at(None, None))
+
+    def test_future_mtime_with_an_old_observation_is_stable_after_the_window(self) -> None:
+        for seconds, expected in ((299, False), (300, True)):
+            with self.subTest(seconds=seconds):
+                self.assertEqual(file_is_stable(
+                    mtime_ns=_ns(self.FUTURE), now=self.OBSERVED + timedelta(seconds=seconds),
+                    stability_seconds=300, content_observed_at=self.OBSERVED.isoformat(),
+                ), expected)
+        # The reported file: observed three days before, mtime four days ahead.
+        self.assertTrue(file_is_stable(
+            mtime_ns=_ns(self.FUTURE), now=datetime(2026, 12, 3, 12, tzinfo=timezone.utc),
+            stability_seconds=300, content_observed_at=self.OBSERVED,
+        ))
+
+    def test_future_mtime_with_a_recent_content_change_is_not_stable(self) -> None:
+        now = datetime(2026, 12, 3, 12, tzinfo=timezone.utc)
+        changed = now - timedelta(seconds=10)
+        self.assertFalse(file_is_stable(
+            mtime_ns=_ns(self.FUTURE), now=now, stability_seconds=300,
+            content_observed_at=changed.isoformat(),
+        ))
+
+    def test_ordinary_past_mtime_is_unchanged(self) -> None:
+        mtime = datetime(2026, 7, 1, 12, 0, tzinfo=timezone.utc)
+        observed = mtime + timedelta(seconds=1)
+        for seconds, expected in ((300, False), (301, True)):
+            with self.subTest(seconds=seconds):
+                self.assertEqual(file_is_stable(
+                    mtime_ns=_ns(mtime), now=mtime + timedelta(seconds=seconds),
+                    stability_seconds=300, content_observed_at=observed,
+                ), expected)
+
+    def test_without_an_observation_a_future_mtime_still_delays(self) -> None:
+        """Callers always pass the observation; without one, nothing is clamped to ``now``."""
+        self.assertFalse(file_is_stable(
+            mtime_ns=_ns(self.FUTURE), now=datetime(2026, 12, 3, 12, tzinfo=timezone.utc),
+            stability_seconds=300,
+        ))
+
+    def test_local_cleanup_is_not_delayed_by_a_future_mtime(self) -> None:
+        from app.services.operation_policies import local_cleanup_is_due
+        verified_at = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        far_future = _ns(datetime(2030, 1, 1, tzinfo=timezone.utc))
+        due = verified_at + timedelta(days=90)
+        args = dict(verified_at=verified_at.isoformat(), retention_days=90,
+                    local_mtime_ns=far_future, content_observed_at=self.OBSERVED.isoformat())
+        self.assertFalse(local_cleanup_is_due(**args, now=due - timedelta(microseconds=1)))
+        self.assertTrue(local_cleanup_is_due(**args, now=due))
+        # A content change after the verification still restarts the window.
+        changed = verified_at + timedelta(days=10)
+        args["content_observed_at"] = changed.isoformat()
+        self.assertFalse(local_cleanup_is_due(**args, now=due))
+        self.assertTrue(local_cleanup_is_due(**args, now=changed + timedelta(days=90)))
 
 
 class LocalRetentionWindowTests(unittest.TestCase):
@@ -347,7 +423,10 @@ class AutoUploadEligibilityTests(FrostVaultTestCase):
                     file_type="regular",
                     size=path.stat().st_size,
                     mtime_ns=path.stat().st_mtime_ns,
-                    observed_at="2026-07-01T11:00:00+00:00",
+                    # The fresh file changed two minutes ago; its real mtime is
+                    # later than ``now`` and is ignored (#878).
+                    observed_at=("2026-07-01T11:58:00+00:00" if name == "fresh.txt"
+                                 else "2026-07-01T11:00:00+00:00"),
                 )
             set_policy(
                 connection,
@@ -656,7 +735,11 @@ class AutoUploadEligibilityTests(FrostVaultTestCase):
                     file_type="regular",
                     size=len(content),
                     mtime_ns=target.stat().st_mtime_ns,
-                    observed_at=now.isoformat() if name == "imported-old.jpg" else verified_at,
+                    # The write-back is observed when it happens: an mtime
+                    # later than its observation would be ignored (#878).
+                    observed_at=(now.isoformat() if name == "imported-old.jpg"
+                                 else "2026-07-30T12:00:00+00:00" if name == "recovered.txt"
+                                 else verified_at),
                 )
                 version_id = _protect(connection, name, digest, f"s3-{name}", verified_at)
                 if name == "due.txt":

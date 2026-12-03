@@ -151,7 +151,10 @@ Filesystem watcher observations are the upload input. After five minutes without
 changes, an independent scheduler admits them to the durable Job queue (checked
 every ten seconds), without waiting for the default six-hour full scan. Both
 mtime and the last observed content change must be old enough, so copying a file
-with a preserved old timestamp does not bypass stability. Edits restart the
+with a preserved old timestamp does not bypass stability. An mtime later than
+the moment the content was observed (a wrong clock, a date set from EXIF) is
+ignored: the window counts from the observation, so a future date never delays
+protection or automatic local release. Edits restart the
 window; unchanged reconciliation scans and restarts do not. Full scans remain
 the reconciliation net for events missed while stopped or with the watcher off.
 With adequate bandwidth and a healthy provider, the target is verified protection
