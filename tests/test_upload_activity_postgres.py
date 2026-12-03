@@ -25,7 +25,8 @@ class UploadActivityPostgresTests(fixtures.ProtectionStateFixture):
     def test_four_stages_progress_and_stability_uses_observed_content_not_pending_age(self):
         wait, _ = self.seed('wait')
         self.connection.execute("UPDATE files SET local_content_observed_at=%s, pending_since=%s WHERE id=%s", ('2026-11-06T09:58:00+00:00', '2026-11-01T10:00:00Z', wait))
-        # A future preserved mtime also extends, never shortens, the deadline.
+        # An mtime later than the content observation never extends the
+        # deadline (#878): this one is ready, like 'ready'.
         future, _ = self.seed('future')
         self.connection.execute("UPDATE files SET local_mtime_ns=%s WHERE id=%s", (int(NOW.timestamp() * 1e9) + 60_000_000_000, future))
         self.job('queue', 'queued')
@@ -40,15 +41,29 @@ class UploadActivityPostgresTests(fixtures.ProtectionStateFixture):
             self.job(status, status, origin='automatic')
         result = upload_activity(self.connection, now=NOW)
         total = result['global']
-        self.assertEqual(total['stability_wait']['files'], 2)
+        self.assertEqual(total['stability_wait']['files'], 1)
         self.assertEqual(total['next_stable_at'], '2026-11-06T10:03:00+00:00')
         self.assertEqual(total['uploading'], {'files': 1, 'bytes': 12, 'transferred_bytes': 5})
         self.assertEqual(total['verifying'], {'files': 2, 'bytes': 24, 'transferred_bytes': 12})
         # Ready observation + completed attempt with unmatched local content;
         # failed/cancelled automatic attempts do not advertise a new admission.
-        self.assertEqual(total['queued']['files'], 5)
-        self.assertEqual(total['awaiting_admission_files'], 2)
+        self.assertEqual(total['queued']['files'], 6)
+        self.assertEqual(total['awaiting_admission_files'], 3)
         self.assertEqual(len(result['vaults']), 1)
+
+    def test_a_future_mtime_waits_only_for_the_window_of_its_observation(self):
+        """#878: the same rule as admission, with the same observation fallback."""
+        future = int((NOW + timedelta(days=4)).timestamp() * 1e9)
+        changed, _ = self.seed('changed')
+        legacy, _ = self.seed('legacy')
+        self.connection.execute("UPDATE files SET local_mtime_ns=%s WHERE id = ANY(%s)", (future, [changed, legacy]))
+        self.connection.execute("UPDATE files SET local_content_observed_at=%s WHERE id=%s",
+                                ('2026-11-06T09:59:00+00:00', changed))
+        self.connection.execute("UPDATE files SET local_content_observed_at=NULL WHERE id=%s", (legacy,))
+        total = upload_activity(self.connection, now=NOW)['global']
+        self.assertEqual(total['stability_wait']['files'], 1)
+        self.assertEqual(total['next_stable_at'], '2026-11-06T10:04:00+00:00')
+        self.assertEqual(total['queued']['files'], 1)
 
     def block_gate(self, status='blocked'):
         self.connection.execute(

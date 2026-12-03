@@ -14,7 +14,9 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from .operation_policies import get_policy, stopped_upload_holds_automatic_admission_sql
+from .operation_policies import (
+    get_policy, local_change_at_sql, stopped_upload_holds_automatic_admission_sql,
+)
 from .job_queue import open_job_sql
 from .upload_path_rules import eligibility_sql as _eligibility_sql
 
@@ -79,8 +81,8 @@ def upload_activity(connection: Any, *, now: datetime | None = None) -> dict[str
         # pending age (files.pending_since, which never resets on writes).
         rows = connection.execute(f"""
             WITH candidates AS (
-                SELECT f.local_size AS size, GREATEST(to_timestamp(f.local_mtime_ns::double precision / 1000000000),
-                    COALESCE(f.local_content_observed_at,f.local_observed_at))
+                SELECT f.local_size AS size, {local_change_at_sql(
+                        "f.local_mtime_ns", "COALESCE(f.local_content_observed_at,f.local_observed_at)")}
                     + %s * interval '1 second' AS stable_at
                 FROM files f
                 LEFT JOIN archive_versions av ON av.id=f.matched_version_id

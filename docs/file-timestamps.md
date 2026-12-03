@@ -12,6 +12,11 @@ publication. Both the Local Copy observation and fingerprint cache see the final
 timestamp. The explicit `local_copies.recovered_at` still starts a fresh local
 retention window, independently of the original date (#409).
 
+The recorded mtime is evidence, never rewritten. Only the upload stability and
+local retention windows read it, and there an mtime later than the observation
+of the content counts from the observation instead (#878), so a file dated in
+the future is protected after the usual window.
+
 Single-part and multipart storage-class copies preserve S3 metadata; a catalogless
 emergency recovery can therefore read the timestamp from the exact version.
 The Recovery Kit includes manual AWS CLI/Python instructions. **AWS CLI download

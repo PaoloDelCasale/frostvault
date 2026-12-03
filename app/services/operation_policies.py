@@ -323,6 +323,40 @@ def preview_glob_rules(
     return {"included": included, "excluded": excluded}
 
 
+def _moment(value: str | datetime) -> datetime:
+    return _aware(value if isinstance(value, datetime) else datetime.fromisoformat(value))
+
+
+def local_change_at(
+    mtime_ns: int | None, content_observed_at: str | datetime | None,
+) -> datetime | None:
+    """The last change of a Local Copy, the moment its windows count from (#878).
+
+    The later of the modification time and the content observation, except
+    that a modification time later than the observation is ignored: content
+    unchanged since it was observed is not still being written, whatever its
+    mtime says (a bad clock, a date set from EXIF). A real change is still
+    caught, because every change of size or mtime is a new observation
+    (``COALESCE(local_content_observed_at, local_observed_at)``, the value
+    callers pass). So with an observation the observation is the answer.
+    Without one the mtime alone counts; it is never clamped to ``now``,
+    which would never let it settle. The original mtime stays the file's
+    evidence (catalog, Upload Snapshot, S3 metadata, Recovery); only windows
+    read it through here. :func:`local_change_at_sql` is the same rule in SQL.
+    """
+    if content_observed_at:
+        # An earlier mtime is covered by the observation; a later one is ignored.
+        return _moment(content_observed_at)
+    if mtime_ns is None:
+        return None
+    return datetime.fromtimestamp(int(mtime_ns) / 1e9, tz=timezone.utc)
+
+
+def local_change_at_sql(mtime_ns: str, content_observed_at: str) -> str:
+    """SQL twin of :func:`local_change_at` over two column expressions."""
+    return f"COALESCE({content_observed_at}, to_timestamp(({mtime_ns})::double precision / 1000000000))"
+
+
 def file_is_stable(
     *,
     mtime_ns: int,
@@ -330,16 +364,14 @@ def file_is_stable(
     stability_seconds: int,
     content_observed_at: str | datetime | None = None,
 ) -> bool:
-    current = now if now.tzinfo else now.replace(tzinfo=timezone.utc)
-    mtime = datetime.fromtimestamp(mtime_ns / 1e9, tz=timezone.utc)
-    # Copy tools can preserve an old mtime. The observed content must also
-    # remain unchanged for a complete window, across scans and restarts.
-    if content_observed_at:
-        observed = (content_observed_at if isinstance(content_observed_at, datetime)
-                    else datetime.fromisoformat(content_observed_at))
-        mtime = max(mtime, _aware(observed))
-    age = (current - mtime).total_seconds()
-    return age >= stability_seconds
+    """True once the Local Copy has not changed for a whole stability window.
+
+    Copy tools can preserve an old mtime, so the observed content must also
+    remain unchanged for a complete window, across scans and restarts; an
+    mtime later than that observation does not extend it (:func:`local_change_at`).
+    """
+    changed = local_change_at(mtime_ns, content_observed_at)
+    return (_aware(now) - changed).total_seconds() >= stability_seconds
 
 
 def _aware(value: datetime) -> datetime:
@@ -360,23 +392,18 @@ def local_cleanup_is_due(
     The retention window counts from the latest of the Archive Version's
     verification, actual content observation, local modification and recovery.
     Repeated unchanged scans do not restart the window; old imported timestamps
-    cannot shorten it.
+    cannot shorten it, and a modification time later than the content
+    observation cannot lengthen it (:func:`local_change_at`, #878).
     A recovered file therefore starts a fresh window from the moment it was
     written back, instead of being removed again on the next scan because its
     cloud copy was verified long ago.  The recovery time is explicit because a
     recovered file may keep its original (old) modification time.
     """
-    def moment(value: str | datetime) -> datetime:
-        return _aware(value if isinstance(value, datetime) else datetime.fromisoformat(value))
-
-    reference = moment(verified_at)
-    for observed in (recovered_at, content_observed_at):
-        if observed is not None:
-            reference = max(reference, moment(observed))
-    if local_mtime_ns is not None:
-        modified = datetime.fromtimestamp(int(local_mtime_ns) / 1e9, tz=timezone.utc)
-        if modified > reference:
-            reference = modified
+    reference = _moment(verified_at)
+    for moment in (_moment(recovered_at) if recovered_at is not None else None,
+                   local_change_at(local_mtime_ns, content_observed_at)):
+        if moment is not None:
+            reference = max(reference, moment)
     return _aware(now) >= reference + timedelta(days=retention_days)
 
 

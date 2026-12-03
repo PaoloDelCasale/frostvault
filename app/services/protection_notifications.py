@@ -85,7 +85,7 @@ def observe_vault(connection: Any, vault: Mapping[str, Any], *, now: datetime) -
     access = vault_local_access(str(vault["source_root"]))
     rows = connection.execute(f"""
         SELECT f.id::text, f.path, f.local_mtime_ns AS mtime_ns,
-               f.local_content_observed_at AS content_observed_at,
+               COALESCE(f.local_content_observed_at, f.local_observed_at) AS content_observed_at,
                COALESCE(f.local_content_observed_at, f.local_observed_at, f.created_at) AS observed_at
         FROM files f
         {CURRENT_JOIN_SQL}

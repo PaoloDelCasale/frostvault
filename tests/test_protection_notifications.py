@@ -85,6 +85,14 @@ class DelayRuleTests(unittest.TestCase):
         counts = self.counts([self.row(25, moving=True)])
         self.assertEqual(counts, {'pending': 1, 'overdue': 1, 'unstable': 1, 'stalled': 0})
 
+    def test_a_future_mtime_is_not_counted_as_not_stabilizing(self):
+        """#878: content unchanged since its observation is stable, whatever its mtime says."""
+        row = self.row(25)
+        row['mtime_ns'] = int((NOW+timedelta(days=4)).timestamp()*1e9)
+        self.assertEqual(self.counts([row]), {'pending': 1, 'overdue': 1, 'unstable': 0, 'stalled': 1})
+        row['content_observed_at'] = (NOW-timedelta(seconds=10)).isoformat()
+        self.assertEqual(self.counts([row])['unstable'], 1)
+
     def test_empty_queue_and_recent_arrivals_do_not_alert(self):
         self.assertEqual(self.counts([])['stalled'], 0)
         self.assertEqual(self.counts([self.row(.5)])['stalled'], 0)
@@ -205,6 +213,23 @@ class FixedNotificationPostgresTests(FrostVaultTestCase):
             monitor_vault(c,vault,now=NOW+timedelta(minutes=1))
             self.assertEqual(inbox.count_open_problems(c),0)
             self.assertEqual(inbox.count_unread_notifications(c),0)
+
+    def test_a_future_mtime_is_not_counted_as_not_stabilizing(self):
+        """#878: the counts read the same observation as admission, with its fallback."""
+        from app.services.local_copies import LocalCopies
+        future = int((NOW+timedelta(days=4)).timestamp()*1e9)
+        observed = (NOW-timedelta(hours=25)).isoformat()
+        with self.connect() as c, patch('app.services.source_layout.vault_local_access',return_value=ONLINE):
+            local_copies = LocalCopies(c)
+            for name in ('immich.png', 'legacy.png'):
+                local_copies.observe_local_copy(vault_id=self.vault_id,path=name,file_type='regular',size=1,
+                    mtime_ns=future,observed_at=observed)
+            # A row without a content observation falls back to its observation.
+            c.execute("UPDATE files SET local_content_observed_at=NULL WHERE vault_id=%s AND path='legacy.png'",
+                      (self.vault_id,))
+            vault = c.execute('SELECT * FROM vaults WHERE id=%s',(self.vault_id,)).fetchone()
+            counts = monitor.observe_vault(c, vault, now=NOW).counts
+            self.assertEqual((counts['pending'], counts['overdue'], counts['unstable']), (2, 2, 0))
 
     def test_a_stopped_upload_is_not_a_delay_but_a_failed_one_still_is(self):
         # #630: the Owner stopped it; nothing will start it, so it is not overdue work.
