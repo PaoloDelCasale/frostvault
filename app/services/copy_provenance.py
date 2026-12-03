@@ -2,9 +2,10 @@
 
 A rename copies the file's Current to the key of its new path; a storage-class
 change or Vault move copies it in place to another class, or to the key of the
-current path when the Current still lives under a Kept Cloud Key (ADR-0057). Both produce the
-file's replacement in progress and never touch Current until the copy is
-verified; the superseded version is then deleted by the exact cleanup (#591).
+current path when the Current still lives under a Kept Cloud Key (ADR-0057).
+Both produce the file's replacement in progress and never touch Current until
+the copy is verified; the superseded version is then deleted by the exact
+cleanup (#591).
 
 Interface: ``run(worker, job, purpose=..., storage_class=...)`` from a claimed
 rename or storage-class Job. It returns the verified keeper (the new Current),
