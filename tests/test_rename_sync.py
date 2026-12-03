@@ -12,8 +12,8 @@ the old key's version is removed afterwards by exact VersionId; the Local Copy
 is matched only through a fresh digest of the real local bytes. A crash after
 the provider accepted the copy, an expired lease and a takeover by another Job
 reconcile from S3 and never copy again; an unsent copy is proven absent first;
-a foreign write keeps every copy and blocks; a cold Current needs an explicit
-restore; a suspended Vault (root change) waits and resumes.
+a foreign write keeps every copy and blocks; a cold Current keeps its cloud
+key (#877); a suspended Vault (root change) waits and resumes.
 """
 from __future__ import annotations
 
@@ -78,8 +78,6 @@ class CopyWorkerFixture(fixtures.UploadWorkerCase):
     def attempts(self) -> list[dict]:
         return self.rows("SELECT * FROM copy_attempts ORDER BY created_at")
 
-
-class RenameWorkerTests(CopyWorkerFixture):
     def rename(self, new_path: str = "renamed.txt") -> None:
         target = self.source / new_path
         os.replace(self.file, target)
@@ -89,6 +87,8 @@ class RenameWorkerTests(CopyWorkerFixture):
                 self.file_id, new_path=new_path, changed_at=storage.now_iso(), vault_id=2)
         self.old_key, self.key = self.key, f"vaults/{self.uuid}/{new_path}"
 
+
+class RenameWorkerTests(CopyWorkerFixture):
     def assert_renamed(self, job_id: int, before: dict, *, matched: bool = True) -> dict:
         current = self.assert_current(job_id, A, matched=matched)
         self.assertNotEqual(current["id"], before["id"])
@@ -228,16 +228,18 @@ class RenameWorkerTests(CopyWorkerFixture):
         self.assertIn((self.key, foreign), self.provider.objects)
         self.assertIsNone(self.attempts()[0]["settled_at"])
 
-    def test_a_cold_current_needs_an_explicit_restore(self) -> None:
+    def test_a_cold_current_keeps_its_cloud_key(self) -> None:
+        # #877, ADR-0057: no restore, no copy, no failed Job; the Kept Cloud
+        # Key cases live in ``tests.test_kept_cloud_key``.
         before = self.protected()
         self.provider.classes[self.key, before["provider_version_id"]] = "GLACIER"
         self.rename()
         job_id = self.admit("rename", "renamed.txt")
         self.run_job(job_id)
         job = self.job(job_id)
-        self.assertEqual(job["status"], "failed")
-        self.assertIn("restore it explicitly", job["message"])
-        self.assertEqual((self.provider.copies, self.attempts()), (0, []))
+        self.assertEqual((job["status"], job["message_key"]), ("completed", "job.rename_key_kept"))
+        self.assertEqual((self.provider.copies, self.provider.restores, self.attempts()), (0, {}, []))
+        self.assertEqual(self.file_row()["current_version_id"], before["id"])
 
     def test_a_vault_waiting_for_reconnect_holds_the_rename_then_resumes(self) -> None:
         before = self.protected()

@@ -191,6 +191,11 @@ For GLACIER/DEEP_ARCHIVE, set KEY to the exact key and VERSION to its VersionId:
    aws s3api head-object --bucket "$BUCKET" --key "$KEY" --version-id "$VERSION" --region "$REGION"
 Wait until Restore reports ongoing-request=false, then download the exact version:
    aws s3api get-object --bucket "$BUCKET" --key "$KEY" --version-id "$VERSION" --region "$REGION" ./recovered-file
+A file renamed while its cloud copy was in GLACIER/DEEP_ARCHIVE keeps its
+EARLIER name in the cloud (a Kept Cloud Key) until a later storage-class change
+moves it: this route recovers it under that earlier name. If another file later
+took that name, the renamed file is an older VersionId of the same key, which
+aws s3 cp skips: find it with list-object-versions.
 Inspect timestamps, current versions and Delete Markers if replacement was
 interrupted. Preserve all versions while diagnosing; never delete a supposed
 'extra' based on an old catalog. This recovers files, NOT catalog/settings/history.

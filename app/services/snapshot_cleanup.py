@@ -14,17 +14,20 @@ Authority is a frozen batch (``cleanup_batches`` / ``cleanup_candidates``):
 - the batch is committed once, with the keeper and the pinned target, before
   any DELETE; a resumed cleanup (another Job, after the original one was
   collected) reuses it unchanged and never sends again;
-- every listing of the batch's keys must show only the keeper and frozen
-  candidates and no Delete Marker: anything unknown stops the cleanup and
-  nothing is deleted;
+- every listing of the batch's keys must show only the keeper, frozen
+  candidates and versions known not to be this file's (retained by a
+  Retention Lock, or the exact versions the catalog names for other Vault
+  Files: a Kept Cloud Key shared with a new file at that path, ADR-0057), and
+  no Delete Marker: anything unknown stops the cleanup and nothing is deleted;
 - each DELETE runs inside a transaction that holds the Job row, its lease
   (renewed), the Vault and the file's Current, after a fresh Source Volume/root
   check: cancellation, takeover, expiry, a root change or an invalid Vault stop
   the effect even after the keeper is committed. The DELETE is never inside a
   replayed DB unit; recording it is a separate DB-only unit;
-- the final postcondition (the keeper is the only version left at its key, the
-  other frozen keys are empty) is checked before the rows are removed and the
-  Job may complete.
+- the final postcondition (the keeper is the only version of this file left
+  at its key, the other frozen keys hold none of its versions) is checked
+  before the rows are removed and the Job may complete. A keeper may live
+  under the key of a previous path (a Kept Cloud Key, ADR-0057).
 
 Without superseded versions and without ``keeper_id`` nothing is done. With a
 keeper the postcondition is still checked: an unknown object at the keeper's
@@ -85,19 +88,48 @@ def _superseded(connection: Any, file_id: str) -> list[dict[str, Any]]:
 
 
 def _keeper(connection: Any, job: dict[str, Any], keeper_id: str, key: str) -> dict[str, Any]:
-    """The keeper must be the file's verified, available Current at the pinned key."""
+    """The keeper must be the file's verified, available Current at the pinned key.
+
+    A Current that kept the key of one of the file's previous paths (a Kept
+    Cloud Key, ADR-0057) is the keeper at that key: it moves only with a copy.
+    """
     row = connection.execute(
-        """SELECT av.id, av.object_key, av.provider_version_id
+        """SELECT av.id, av.object_key, av.provider_version_id,
+                  av.object_key = %s OR EXISTS (
+                      SELECT 1 FROM file_path_history h
+                      WHERE h.file_id = f.id AND h.vault_id = f.vault_id
+                        AND vault_key_prefix(f.vault_id) || h.path = av.object_key) AS keyed
            FROM files f JOIN archive_versions av ON av.id = f.current_version_id
            WHERE f.id = %s AND av.id = %s AND av.integrity = 'verified'
              AND av.availability = 'available' AND f.replacing_version_id IS NULL
            FOR SHARE OF f""",
-        (job["file_id"], keeper_id)).fetchone()
+        (key, job["file_id"], keeper_id)).fetchone()
     if row is None or not row["provider_version_id"]:
         raise UploadBlocked("keeper_missing")
-    if row["object_key"] != key:
+    if not row.pop("keyed"):
         raise UploadBlocked("identity_changed")
     return dict(row)
+
+
+def _others_at(connection: Any, job: dict[str, Any], keys: Any) -> set[tuple[str, str]]:
+    """The exact versions other Vault Files of this Vault keep at ``keys``.
+
+    One key may hold versions of two files: a Current under a Kept Cloud Key
+    and a new file at that old path (ADR-0057). They are known, by exact key
+    and VersionId, never this file's to delete and never an unknown write.
+    The key of this file's Current is always included.
+    """
+    rows = connection.execute(
+        """SELECT av.object_key, av.provider_version_id
+           FROM archive_versions av JOIN files o ON o.id = av.file_id
+           WHERE o.vault_id = %(vault)s AND av.file_id <> %(file)s
+             AND av.provider_version_id IS NOT NULL
+             AND av.object_key = ANY(%(keys)s::text[] || ARRAY(
+                 SELECT cur.object_key FROM files f
+                 JOIN archive_versions cur ON cur.id = f.current_version_id
+                 WHERE f.id = %(file)s))""",
+        {"vault": int(job["vault_id"]), "file": job["file_id"], "keys": sorted(keys)}).fetchall()
+    return {(str(r["object_key"]), str(r["provider_version_id"])) for r in rows}
 
 
 def _current_id(connection: Any, file_id: str) -> str | None:
@@ -197,12 +229,14 @@ def require_sole_keeper(worker: CopyWorker, job: dict[str, Any], keeper: dict[st
     observed = provenance.inventory(client, bucket, keeper["object_key"])
     if (not observed["markers"] and keeper["provider_version_id"] in observed["versions"]
             and len(observed["versions"]) > 1):
-        # Other versions at the key: only retained ones (#736) may stay. Read
-        # only now, so an ordinary upload costs no extra catalog unit.
+        # Other versions at the key: only retained ones (#736) and exact
+        # versions of other Vault Files (a Kept Cloud Key, ADR-0057) may stay.
+        # Read only now, so an ordinary upload costs no extra catalog unit.
         def retained(catalog: Any) -> set[str]:
+            key = keeper["object_key"]
             return _held_at(retention_lock.retained_at_keys(
-                catalog.connection, int(job["vault_id"]), [keeper["object_key"]]),
-                keeper["object_key"])
+                catalog.connection, int(job["vault_id"]), [key])
+                | _others_at(catalog.connection, job, [key]), key)
 
         _require_sole(observed, keeper["provider_version_id"],
                       worker.catalog_unit(job, retained, shared=True))
@@ -234,9 +268,13 @@ def cleanup(worker: CopyWorker, job: dict[str, Any], keeper_id: str | None, clie
         # A Retention Lock (#736): the bucket default days and the versions
         # already held back at these keys.
         days = retention_lock.vault_lock_days(connection, int(job["vault_id"]))
+        keys = {key} | {r["object_key"] for r in superseded}
         held = retention_lock.retained_at_keys(
-            connection, int(job["vault_id"]), {key} | {r["object_key"] for r in superseded}
-        ) if days else set()
+            connection, int(job["vault_id"]), keys) if days else set()
+        # Versions that stay at these keys and are not this file's: the
+        # retained ones above and the exact versions of other Vault Files
+        # (ADR-0057). Every listing check accepts them; none is a candidate.
+        held |= _others_at(connection, job, keys)
         return (provenance.validated_pin(connection, job), provenance.validated_vault(connection, job),
                 current, batch, superseded, keeper, days, held)
 
