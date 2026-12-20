@@ -392,6 +392,78 @@ class RecoveryWorkerTests(fixtures.UploadWorkerCase):
         self.assertEqual(self.job(job_id)["status"], "completed")
         self.assertEqual(self.file_row()["local_presence"], "missing")
 
+    # -- Local Release (#893, ADR-0058) ----------------------------------------
+
+    def released(self) -> dict:
+        """Free the Local Copy for real; return the file row after the release."""
+        current = self.fingerprinted()
+        job_id = self.admit("free-space")
+        with patch("app.storage.local_release_is_confirmed", return_value=True):
+            self.run_job(job_id)
+        self.assertEqual(self.job(job_id)["status"], "completed", self.job(job_id)["message"])
+        row = self.file_row()
+        self.assertEqual(row["local_presence"], "missing")
+        self.assertIsNotNone(row["local_released_at"], "a Local Release is recorded")
+        self.assertEqual(row["local_released_at"], row["local_observed_at"])
+        return current
+
+    def test_an_ordinary_missing_observation_never_records_a_local_release(self) -> None:
+        self.protected()
+        self.lose_local_copy()
+        self.assertIsNone(self.file_row()["local_released_at"])
+
+    def test_a_scan_or_the_watcher_seeing_the_path_still_absent_keeps_the_release(self) -> None:
+        self.released()
+        released_at = self.file_row()["local_released_at"]
+        with self.db() as connection:
+            LocalCopies(connection).mark_local_path_missing(
+                vault_id=2, path="report.txt", observed_at=storage.now_iso())
+            LocalCopies(connection).mark_unseen_local_copies_missing(
+                vault_id=2, seen_at=storage.now_iso(), observed_at=storage.now_iso())
+            LocalCopies(connection).mark_local_copy_missing(
+                self.file_id, observed_at=storage.now_iso())
+        self.assertEqual(self.file_row()["local_released_at"], released_at)
+
+    def test_a_copy_put_back_by_hand_ends_the_release(self) -> None:
+        self.released()
+        self.write(A, mtime_ns=ORIGINAL_MTIME_NS)  # observed like the watcher does
+        row = self.file_row()
+        self.assertEqual(row["local_presence"], "present")
+        self.assertIsNone(row["local_released_at"])
+
+    def test_a_recovery_ends_the_release(self) -> None:
+        current = self.released()
+        job_id = self.admit("recover")
+        self.run_job(job_id)
+        self.assertEqual(self.job(job_id)["status"], "completed", self.job(job_id)["message"])
+        row = self.file_row()
+        self.assert_recovered(row, current)
+        self.assertIsNone(row["local_released_at"])
+
+    def test_a_replacement_observed_during_the_release_ends_it(self) -> None:
+        self.released()
+        with self.db() as connection:
+            LocalCopies(connection).observe_replaced_local_copy(
+                self.file_id, file_type="regular", size=1, mtime_ns=ORIGINAL_MTIME_NS,
+                observed_at=storage.now_iso())
+        self.assertIsNone(self.file_row()["local_released_at"])
+
+    def test_the_catalog_refuses_a_release_on_a_present_local_copy(self) -> None:
+        import psycopg
+        self.protected()
+        with self.assertRaises(psycopg.errors.CheckViolation), self.db() as connection:
+            connection.execute("UPDATE files SET local_released_at=now() WHERE id=%s",
+                               (self.file_id,))
+
+    def test_restart_records_the_release_of_a_free_space_whose_unlink_finished(self) -> None:
+        self.fingerprinted()
+        job_id = self.admit("free-space")
+        self.file.unlink()
+        self.expire(job_id, "cleaning")
+        storage.reconcile_interrupted_jobs()
+        self.assertEqual(self.job(job_id)["status"], "completed")
+        self.assertIsNotNone(self.file_row()["local_released_at"])
+
     def test_restart_restores_a_free_space_claim_and_requeues(self) -> None:
         self.fingerprinted()
         job_id = self.admit("free-space")
