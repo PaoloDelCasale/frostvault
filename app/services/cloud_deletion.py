@@ -789,9 +789,10 @@ def cloud_only_files(connection: Any, vault: dict[str, Any], *,
     """Every Cloud-only file a deletion could schedule now, under ``folders``
     (the whole Vault when empty): the candidates of the Mirror Cleanup (#771).
 
-    The eligible files of the manual «Delete from cloud» preview: Cloud
-    Duplicates and files with no other copy alike, except the files left by a
-    Local Release, never candidates (ADR-0058). Files already in pending
+    Like the eligible files of the manual «Delete from cloud» preview, Cloud
+    Duplicates and files with no other copy alike, but never a file left by a
+    Local Release (ADR-0058), which only an explicit deletion of the Owner
+    takes. Files already in pending
     work (another deletion group, of either cleanup or of the Owner) are
     skipped as ``pending_work``; local absence is then proven for the rest.
     Each row carries ``local_seen_at`` (None when never seen locally).
