@@ -31,6 +31,12 @@ or the only copy of its content) whose Local Copy was last seen long enough
 ago, optionally under chosen folders. They are revoked one by one like any
 automatic member, without the Cloud Duplicate check.
 
+A Local Release is not a deletion on the server (#893, ADR-0058): a file
+whose Local Copy FrostVault released (``files.local_released_at``) is never a
+Cloud Duplicate and never a Mirror Cleanup candidate, and an automatic group
+skips such a member at execution. The Owner's explicit deletions still cover
+it; their preview counts it apart (``released_count``).
+
 Retention Lock (#736, ADR-0050): in a Vault Bucket with a Governance Retention
 Lock a consented Current may still be locked when the delay elapses. It is not
 deleted early (FrostVault has no bypass) and its Job does not fail: it waits
@@ -77,6 +83,9 @@ class SelectionChanged(CloudDeletionError):
     """What a folder selection covers differs from what its preview listed (#723)."""
 
 
+# Why an automatic group skips a member left by a Local Release (ADR-0058).
+LOCAL_RELEASE_SKIP = "Space freed by FrostVault: kept only in the cloud"
+
 # Why a file of a folder selection is skipped (#723), in the order they are tested.
 SKIP_REASONS = ("present_locally", "pending_work", "pending_cleanup", "conflict",
                 "not_verified", "no_exact_version")
@@ -116,6 +125,9 @@ class DeletionPreview:
     duplicate_count: int = 0
     duplicate_bytes: int = 0
     skipped: dict[str, int] = field(default_factory=dict)
+    # The scheduled files whose Local Copy FrostVault released (ADR-0058):
+    # the Owner chose to keep them only in the cloud.
+    released_count: int = 0
     # The scheduled files still within their Minimum Storage Duration at the
     # earliest execution, and what deleting them then still bills (#731).
     minimum_storage: dict[str, Any] | None = None
@@ -140,6 +152,7 @@ class DeletionPreview:
                     duplicate_count=self.duplicate_count, duplicate_bytes=self.duplicate_bytes,
                     no_local_copy_count=self.no_local_copy_count,
                     no_local_copy_bytes=self.no_local_copy_bytes,
+                    released_count=self.released_count,
                     skipped={reason: int(self.skipped.get(reason, 0)) for reason in SKIP_REASONS},
                     skipped_count=sum(int(n) for n in self.skipped.values()),
                     minimum_storage=self.minimum_storage, retention_lock=self.retention_lock)
@@ -263,7 +276,7 @@ def _present_paths(vault: dict[str, Any], paths: list[str], *,
 # Everything a decision about one selected file reads, from its live row.
 _FILE_SQL = """
     SELECT f.id AS file_id, f.vault_id, f.path, f.path_since, f.local_presence,
-           f.held_version_id, f.replacing_version_id, f.current_version_id,
+           f.local_released_at, f.held_version_id, f.replacing_version_id, f.current_version_id,
            cur.integrity, cur.availability, cur.object_key, cur.provider_version_id,
            cur.size, cur.storage_class, cur.storage_class_since,
            cur.created_at AS version_created_at, cur.copy_attempt_id IS NOT NULL AS copied,
@@ -499,7 +512,7 @@ def _selection_sql(connection: Any, vault: dict[str, Any],
 _CLASSIFY_SQL = f"""
 WITH c AS MATERIALIZED (
     SELECT f.id AS file_id, f.path, f.current_version_id, cur.size, f.local_seen_at,
-      cur.storage_class, cur.storage_class_since, cur.created_at AS version_created_at,
+      f.local_released_at, cur.storage_class, cur.storage_class_since, cur.created_at AS version_created_at,
       cur.copy_attempt_id IS NOT NULL AS copied,
       CASE
         WHEN f.local_presence IS NOT NULL AND f.local_presence <> 'missing' THEN 'present_locally'
@@ -531,11 +544,12 @@ WITH c AS MATERIALIZED (
     LEFT JOIN copy_attempts cpy ON cpy.id = cur.copy_attempt_id
     WHERE f.vault_id = %s AND f.path <> '' AND {{selection}}
 )
-SELECT file_id, path, current_version_id, size, local_seen_at, storage_class,
-       storage_class_since, version_created_at, copied, reason, NULL::bigint AS n
+SELECT file_id, path, current_version_id, size, local_seen_at, local_released_at,
+       storage_class, storage_class_since, version_created_at, copied, reason,
+       NULL::bigint AS n
 FROM c WHERE reason = 'eligible'
 UNION ALL
-SELECT NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, reason, count(*) FROM c
+SELECT NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, reason, count(*) FROM c
 WHERE reason <> 'eligible'
 GROUP BY reason
 """
@@ -547,7 +561,8 @@ def _duplicate_ids(connection: Any, vault: dict[str, Any], file_ids: list[str]) 
     Another file of the same Vault, at a different path, is present locally
     and protected by a verified, available Current with the same SHA-256 as
     this file's Current. A copy whose protection is not confirmed (ADR-0042)
-    or that has an open problem does not count.
+    or that has an open problem does not count. A file left by a Local
+    Release never is one (ADR-0058): the Owner chose to keep it in the cloud.
     """
     if not file_ids:
         return set()
@@ -560,6 +575,7 @@ def _duplicate_ids(connection: Any, vault: dict[str, Any], file_ids: list[str]) 
             JOIN files f ON f.vault_id = e.vault_id AND f.local_sha256 = ecur.plaintext_sha256
             JOIN archive_versions cur ON cur.id = f.current_version_id
             WHERE e.id = ANY(%s::uuid[]) AND ecur.plaintext_sha256 IS NOT NULL
+              AND e.local_released_at IS NULL
               AND f.path <> e.path
               AND f.held_version_id IS NULL AND f.reconciliation_block IS NULL
               AND {PROTECTED_SQL} AND NOT ({blocked})""",
@@ -634,6 +650,7 @@ def _resolve(connection: Any, vault: dict[str, Any], selection: _Selection, *,
         len(chosen), len(chosen), 0, size(chosen), fingerprint=_fingerprint(chosen), mode=mode,
         duplicates_only=duplicates_only, eligible_count=len(eligible), eligible_bytes=size(eligible),
         duplicate_count=len(duplicate_rows), duplicate_bytes=size(duplicate_rows), skipped=skipped,
+        released_count=sum(1 for f in chosen if f["local_released_at"] is not None),
         minimum_storage=minimum_storage_summary(connection, vault, chosen),
         retention_lock=retention_lock_summary(vault, chosen))
     return chosen, preview
@@ -773,7 +790,8 @@ def cloud_only_files(connection: Any, vault: dict[str, Any], *,
     (the whole Vault when empty): the candidates of the Mirror Cleanup (#771).
 
     The eligible files of the manual «Delete from cloud» preview: Cloud
-    Duplicates and files with no other copy alike. Files already in pending
+    Duplicates and files with no other copy alike, except the files left by a
+    Local Release, never candidates (ADR-0058). Files already in pending
     work (another deletion group, of either cleanup or of the Owner) are
     skipped as ``pending_work``; local absence is then proven for the rest.
     Each row carries ``local_seen_at`` (None when never seen locally).
@@ -782,6 +800,7 @@ def cloud_only_files(connection: Any, vault: dict[str, Any], *,
         raise CloudDeletionError("api.cloud_deletion.observations_unconfirmed")
     where, params = _selection_sql(connection, vault, _Selection(cloud_only=True))
     scope, scope_params = _in_folders_sql(list(folders or []))
+    scope = f"{scope} AND f.local_released_at IS NULL"
     rows = connection.execute(_CLASSIFY_SQL.format(selection=f"{where} AND {scope}"),
                               [vault_object_prefix(vault), int(vault["id"]), *params,
                                *scope_params]).fetchall()
@@ -1026,8 +1045,9 @@ def _automatic_invalid(connection: Any, vault: dict[str, Any], active: list[dict
     """``{file_id: why}`` for the members of an automatic group that no longer qualify.
 
     Each member must still be exactly what it consented to, Cloud-only with no
-    other work, absent locally and, unless the group is a Mirror Cleanup's
-    (#771), a Cloud Duplicate. What concerns the whole
+    other work, not left by a Local Release (ADR-0058, a request scheduled
+    before the release was recorded), absent locally and, unless the group is
+    a Mirror Cleanup's (#771), a Cloud Duplicate. What concerns the whole
     Vault (unconfirmed observations, an unreadable root) raises instead and
     cancels the group.
     """
@@ -1045,6 +1065,8 @@ def _automatic_invalid(connection: Any, vault: dict[str, Any], active: list[dict
         problem = _row_problem(live, prefix, group_id)
         if problem:
             invalid[file_id] = translate(problem, locale=DEFAULT_LOCALE)
+        elif live["local_released_at"] is not None:
+            invalid[file_id] = LOCAL_RELEASE_SKIP
     remaining = [file_id for file_id in (str(r["file_id"]) for r in active) if file_id not in invalid]
     for file_id in _busy_files(connection, remaining, group_id):
         invalid[file_id] = "Selected file has pending work"

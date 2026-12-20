@@ -454,6 +454,7 @@ class CloudDeletionPreview(ResponseModel):
     duplicate_bytes: int
     no_local_copy_count: int
     no_local_copy_bytes: int
+    released_count: int = Field(description="The scheduled files whose Local Copy FrostVault released («Free local space»): the Owner chose to keep them only in the cloud; automatic cleanups never delete them (ADR-0058).")
     skipped: CloudDeletionSkipped
     skipped_count: int
     minimum_storage: MinimumStorageDeletion | None

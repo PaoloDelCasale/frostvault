@@ -119,6 +119,17 @@ class SelectionTests(MirrorCleanupFixture):
         self.assertEqual(self.scheduled_paths(outcome["group_id"]), ["backup/ab_1/a.tar.zst"])
         self.assertEqual(self.mirror_status()["current"]["count"], 0)
 
+    def test_a_freed_file_is_never_a_candidate(self) -> None:
+        """#893: «Free local space» keeps the only copy in the cloud."""
+        freed = self.freed_at("backup/ab_1/freed.tar.zst", OTHER)
+        self.age(freed)
+        self.gone("backup/ab_1/a.tar.zst", BACKUP)
+        self.mirror()
+        current = self.mirror_status()["current"]
+        self.assertEqual((current["count"], current["bytes"]), (1, len(BACKUP)))
+        outcome = self.run_mirror()
+        self.assertEqual(self.scheduled_paths(outcome["group_id"]), ["backup/ab_1/a.tar.zst"])
+
     def test_invalid_folders_are_refused(self) -> None:
         for folders in (["../etc"], ["backup/../x"], ["backup/*"], ["a?b"], [""], ["/"], ["/backup"], "backup",
                         [1], ["a\nb"], [f"f{i}" for i in range(101)]):
@@ -271,6 +282,16 @@ class ExecutionTests(MirrorCleanupFixture):
                                       storage.now_iso())])
         self.assertEqual(self.path_statuses(group), {"backup/a.tar.zst": "pending_delay",
                                                      "backup/b.tar.zst": "cancelled"})
+
+    def test_a_freed_member_is_skipped_alone(self) -> None:
+        group, a, b = self.mirror_group()
+        with self.db() as connection:  # recorded after scheduling (migration 0021's backfill)
+            connection.execute("UPDATE files SET local_released_at=now() WHERE id=%s", (str(b["file_id"]),))
+        self.drain(group)
+        self.assertEqual(self.path_statuses(group), {"backup/a.tar.zst": "completed",
+                                                     "backup/b.tar.zst": "cancelled"})
+        self.assertTrue(self.deleted("backup/a.tar.zst", a))
+        self.assertFalse(self.deleted("backup/b.tar.zst", b))
 
     def test_a_changed_member_is_skipped_alone(self) -> None:
         group, a, b = self.mirror_group()
