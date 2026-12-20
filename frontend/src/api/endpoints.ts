@@ -11,6 +11,7 @@ import type {
   GeneralOverview,
   GeneralVaultsResponse,
   I18nCatalogResponse,
+  KeptCloudKeysResponse,
   LocaleUpdateResponse,
   LoginOptionsResponse,
   MeResponse,
@@ -211,6 +212,11 @@ export function downloadGeneralMetadataBackup(
 
 export function fetchRecoveryKitStatus(): Promise<RecoveryKitStatus> {
   return apiRequest<RecoveryKitStatus>("/api/recovery-kit");
+}
+
+/** Kept Cloud Keys per Vault (ADR-0057, #880): only Vaults that have some. */
+export function fetchKeptCloudKeys(): Promise<KeptCloudKeysResponse> {
+  return apiRequest<KeptCloudKeysResponse>("/api/recovery-kit/kept-cloud-keys");
 }
 
 export function downloadRecoveryKit(): Promise<ApiDownload> {

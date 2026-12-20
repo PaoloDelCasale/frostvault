@@ -28,7 +28,7 @@ T = "2026-11-03T10:00:00+00:00"
 
 FILE_KEYS = {
     "type", "id", "name", "path", "local_exists", "local_size", "modified_at", "local_file_type",
-    "local_released_at",
+    "local_released_at", "kept_cloud_key_path",
     "cloud_exists", "cloud_size", "storage_class", "integrity", "availability",
     "current_version_id", "pending_version_id", "recoverable", "upload_verification_requested",
     "verification_method", "verification_fallback_reason", "verification_egress_bytes",
@@ -274,6 +274,13 @@ class BrowseResponsesTests(FrostVaultTestCase):
         self.assertEqual(set(kept), KIT_KEYS)
         self.assertTrue(kept["custody_acknowledged"])
         self.assertIsInstance(kept["acknowledged_at"], str)
+
+    def test_kept_cloud_keys_per_vault(self) -> None:
+        # The seeded keys are not under the Vault's own prefix: both are kept.
+        counts = self.answer("GET", "/api/recovery-kit/kept-cloud-keys")
+        self.assertEqual(set(counts), {"vaults"})
+        (vault,) = counts["vaults"]
+        self.assertEqual(vault, {"vault_id": 9, "vault_name": "Files", "browsable": True, "files": 2})
 
     def test_metadata_backups(self) -> None:
         empty = self.answer("GET", "/api/general/metadata-backups")

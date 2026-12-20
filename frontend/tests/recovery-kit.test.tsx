@@ -30,6 +30,7 @@ describe("Installation Recovery Kit", () => {
         return json({ ...status, custody_acknowledged: true, acknowledged_at: "2026-11-03" });
       }
       if (url === "/api/recovery-kit") return json(status);
+      if (url === "/api/recovery-kit/kept-cloud-keys") return json({ vaults: [] });
       throw new Error(`Unexpected request ${url}`);
     });
     configureApiClient({ fetch: fetchMock, csrfToken: "csrf" });
@@ -53,6 +54,7 @@ describe("Installation Recovery Kit", () => {
       if (url === "/api/recovery-kit") return json({ configured: false, fingerprint: null, awaiting_backup: true,
         system_bucket: { name: "frostvault-system-k3x9q0ab", region: "eu-south-1", origin: "created", ready: true },
         custody_acknowledged: false, acknowledged_at: null, metadata_restore: null });
+      if (url === "/api/recovery-kit/kept-cloud-keys") return json({ vaults: [] });
       throw new Error(`Unexpected request ${url}`);
     });
     configureApiClient({ fetch: fetchMock, csrfToken: "csrf" });
@@ -62,6 +64,43 @@ describe("Installation Recovery Kit", () => {
     expect(notice).toHaveTextContent("keep your previous kit");
     expect(notice).toHaveTextContent("in the bucket it names");
     expect(screen.queryByRole("button", { name: /download/i })).not.toBeInTheDocument();
+  });
+
+  it("names each Vault with Kept Cloud Keys and links to its files, hidden when there are none (#880)", async () => {
+    const vaults = [
+      { vault_id: 3, vault_name: "Immich", browsable: true, files: 5 },
+      { vault_id: 4, vault_name: "Docs", browsable: true, files: 1 },
+      { vault_id: 7, vault_name: "Old", browsable: false, files: 2 },
+    ];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith("/api/i18n/catalog")) return json({ locale: "en", locales: ["en", "it"], messages });
+      if (url === "/api/recovery-kit/kept-cloud-keys") return json({ vaults });
+      return json({ configured: true, fingerprint: "c".repeat(24), custody_acknowledged: true, acknowledged_at: null, metadata_restore: null });
+    });
+    configureApiClient({ fetch: fetchMock, csrfToken: "csrf" });
+    renderSection();
+    const kept = await screen.findByTestId("kept-cloud-keys");
+    expect(kept).toHaveTextContent("appear under a previous name");
+    expect(screen.getByRole("link", { name: "Immich: 5 files under a previous name" })).toHaveAttribute("href", "/vaults/3/files?kept_key=1");
+    expect(screen.getByRole("link", { name: "Docs: 1 file under a previous name" })).toHaveAttribute("href", "/vaults/4/files?kept_key=1");
+    // A stopped Vault has no file list to open: named, not linked.
+    expect(kept).toHaveTextContent("Old: 2 files under a previous name");
+    expect(screen.queryByRole("link", { name: /^Old:/ })).toBeNull();
+  });
+
+  it("shows no Kept Cloud Keys block when no Vault has any", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith("/api/i18n/catalog")) return json({ locale: "en", locales: ["en", "it"], messages });
+      if (url === "/api/recovery-kit/kept-cloud-keys") return json({ vaults: [] });
+      return json({ configured: true, fingerprint: "d".repeat(24), custody_acknowledged: true, acknowledged_at: null, metadata_restore: null });
+    });
+    configureApiClient({ fetch: fetchMock, csrfToken: "csrf" });
+    renderSection();
+    expect(await screen.findByText("d".repeat(24))).toBeInTheDocument();
+    await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input) === "/api/recovery-kit/kept-cloud-keys")).toBe(true));
+    expect(screen.queryByTestId("kept-cloud-keys")).toBeNull();
   });
 
   it("reports stale custody without displaying or logging any kit material", async () => {

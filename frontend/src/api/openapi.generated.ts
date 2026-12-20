@@ -845,6 +845,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/recovery-kit/kept-cloud-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Kept Cloud Key Counts */
+        get: operations["kept_cloud_key_counts_api_recovery_kit_kept_cloud_keys_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/recovery-kit/download": {
         parameters: {
             query?: never;
@@ -3010,6 +3027,31 @@ export interface components {
             /** Next Groups Before Id */
             next_groups_before_id: number | null;
         };
+        /**
+         * KeptCloudKeysResponse
+         * @description Kept Cloud Keys per Vault (ADR-0057, #880): files a recovery without the catalog finds under a previous name. Only Vaults that have some.
+         */
+        KeptCloudKeysResponse: {
+            /** Vaults */
+            vaults: components["schemas"]["KeptCloudKeysVault"][];
+        };
+        /** KeptCloudKeysVault */
+        KeptCloudKeysVault: {
+            /** Vault Id */
+            vault_id: number;
+            /** Vault Name */
+            vault_name: string;
+            /**
+             * Files
+             * @description Files whose Current is in the cloud under a previous name.
+             */
+            files: number;
+            /**
+             * Browsable
+             * @description The Vault's file list opens (an operational Vault); false for a stopped Vault or a Vault Tombstone, whose cloud content stays.
+             */
+            browsable: boolean;
+        };
         /** LifecycleGuidedProfile */
         LifecycleGuidedProfile: {
             /** Transitions */
@@ -4637,6 +4679,11 @@ export interface components {
             local_released_at?: string | null;
             /** Local Size */
             local_size?: number | null;
+            /**
+             * Kept Cloud Key Path
+             * @description The earlier path whose cloud key holds the Current: a Kept Cloud Key, left by a rename of a cold Current (ADR-0057). A recovery without the catalog finds the file under this name. Null when the Current is under the key of its path, or there is none.
+             */
+            kept_cloud_key_path?: string | null;
             /** Name */
             name: string;
             /** Path */
@@ -6113,6 +6160,8 @@ export interface operations {
             query?: {
                 q?: string;
                 state?: string;
+                /** @description Only files with a Kept Cloud Key (ADR-0057), across the whole Vault: the list is flat and ``directory`` is ignored. */
+                kept_key?: boolean;
                 directory?: string;
                 page?: number;
                 page_size?: number;
@@ -6185,6 +6234,8 @@ export interface operations {
                 state?: string;
                 page?: number;
                 page_size?: number;
+                /** @description Only files with a Kept Cloud Key (ADR-0057). */
+                kept_key?: boolean;
             };
             header?: never;
             path?: never;
@@ -6416,6 +6467,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RecoveryKitStatus"];
+                };
+            };
+        };
+    };
+    kept_cloud_key_counts_api_recovery_kit_kept_cloud_keys_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeptCloudKeysResponse"];
                 };
             };
         };

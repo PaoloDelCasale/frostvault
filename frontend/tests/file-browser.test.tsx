@@ -83,6 +83,31 @@ describe("essential file browser", () => {
     expect(empty).toHaveAttribute("data-empty", kind);
     expect(empty).toHaveTextContent(key);
   });
+  it("lists Kept Cloud Keys flat from a link, with a removable chip that is no fixed filter (#880)", async () => {
+    const calls = setup([file], "?kept_key=1&directory=2026");
+    await screen.findAllByText("2026/photo.jpg");
+    const listed = calls.find((url) => url.startsWith("/api/vaults/1/files?"));
+    expect(listed).toContain("kept_key=1");
+    expect(listed).toContain("directory=&");
+    expect(screen.queryByTestId("breadcrumbs")).toBeNull();
+    const chip = screen.getByTestId("kept-key-filter");
+    expect(chip).toHaveTextContent("files.chip_kept_key");
+    expect(screen.queryByRole("button", { name: /files\.chip_kept_key/ })).toBeNull();
+    await userEvent.setup().click(within(chip).getByRole("button", { name: "files.remove_kept_key" }));
+    await waitFor(() => expect(screen.queryByTestId("kept-key-filter")).toBeNull());
+    expect(window.location.search).not.toContain("kept_key");
+    await waitFor(() => expect(calls.some((url) => url.startsWith("/api/vaults/1/files?") && !url.includes("kept_key") && url.includes("directory=2026"))).toBe(true));
+  });
+  it("shows no kept-key chip without the link", async () => {
+    setup(); await screen.findAllByText("photo.jpg");
+    expect(screen.queryByTestId("kept-key-filter")).toBeNull();
+  });
+  it("says when no file of the Vault has a previous cloud name", async () => {
+    setup([], "?kept_key=1");
+    const empty = await screen.findByTestId("file-list-empty");
+    expect(empty).toHaveAttribute("data-empty", "kept_key");
+    expect(empty).toHaveTextContent("files.kept_key_empty");
+  });
   it("folder rows show a badge per state, never Mixed", async () => {
     setup([{ type: "directory", name: "2026", path: "2026", state: "problem", item_count: 7, total_size: 99, state_counts: { protected: 5, cloud_only: 2 } }]);
     expect((await screen.findAllByText("state.protected 5"))[0]).toHaveAttribute("data-state", "protected");

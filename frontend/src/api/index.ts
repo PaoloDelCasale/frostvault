@@ -34,6 +34,7 @@ export {
   fetchVaults,
   logout,
   fetchRecoveryKitStatus,
+  fetchKeptCloudKeys,
   downloadRecoveryKit,
   acknowledgeRecoveryKit,
   updateLocale,

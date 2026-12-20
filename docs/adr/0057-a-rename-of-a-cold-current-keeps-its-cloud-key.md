@@ -85,3 +85,22 @@ Storage Plan until its key moves.
   VersionId decides; the Job is queued and reads it.
 - **An automatic key move after the minimum storage duration** (Bulk restore,
   then copy). Possible later, as an opt-in; left to a follow-up issue.
+
+## Amendment: kept keys are shown, never moved (#880, 2026-12-20)
+
+The follow-up weighed moving Kept Cloud Keys after the Minimum Storage
+Duration, automatically (opt-in, Bulk restore, copy, exact cleanup) or by an
+explicit Owner action. Neither is built. On the Owner's installation, a month
+after this decision, 5 of about 225,000 cold Immich files had a kept key
+(24 MB). Moving them would add FrostVault's first restore made without a
+recovery request, which has no Restore Approval, and a new minimum storage
+period for each copy. All that would only help the emergency route without a
+catalog, and the metadata backup already names every key and VersionId.
+
+What changes is visibility:
+- a file's details name the earlier path whose key holds its Current;
+- the Recovery Kit section counts kept keys per Vault, beside its text on the
+  route without a catalog, and links to those files.
+
+A key still moves only with a copy that happens anyway: changed content, or a
+storage-class change.

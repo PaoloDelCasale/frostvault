@@ -361,7 +361,9 @@ earlier name in the cloud (a **Kept Cloud Key**,
 later storage-class change moves it: this route recovers it under that earlier
 name. If another file later took that name, the renamed file is an older
 VersionId of the same key, which `aws s3 cp` skips: find it with
-`list-object-versions`.
+`list-object-versions`. While the catalog is available, the Recovery Kit
+section of the General page counts these files per Vault and links to them;
+each file's details name the earlier path.
 
 Inspect current versions/Delete Markers when a replacement was interrupted;
 **preserve every version while diagnosing**. No command above removes cloud
