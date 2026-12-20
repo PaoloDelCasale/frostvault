@@ -164,7 +164,10 @@ class PublicReleaseHygieneTests(unittest.TestCase):
         files = tracked_text()
         self.assertEqual(PRODUCT_NAME, "FrostVault")
         self.assertEqual(app.title, PRODUCT_NAME)
-        self.assertEqual(files[Path("README.md")].splitlines()[0], "# FrostVault")
+        self.assertRegex(
+            files[Path("README.md")].splitlines()[0],
+            r'^<h1 align="center">.*>FrostVault</h1>$',
+        )
         self.assertIn("  frostvault:\n", files[Path("compose.yaml")])
         self.assertIn("Apache License", files[Path("LICENSE")])
         self.assertIn("Version 2.0, January 2004", files[Path("LICENSE")])
