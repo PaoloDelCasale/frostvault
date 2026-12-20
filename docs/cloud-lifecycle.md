@@ -70,7 +70,7 @@ Storage plans, minimum storage durations, Retention Lock, cloud deletion, Mirror
   cleanup these can be the only copy of their content, so the cloud no longer
   protects against accidental deletion: use it only for data that is already a
   backup (rotating dumps, exports), never for originals. Files never seen on the
-  server are never taken. Above 5,000 files or 50 GiB per run nothing is
+  server, or freed with «Free local space», are never taken. Above 5,000 files or 50 GiB per run nothing is
   scheduled and a Vault Problem opens. A file back on the server, changed or busy
   is skipped alone at execution. Enabling it, or making it delete more, needs a
   fresh sign-in; it can also wait for the Minimum Storage Duration. See
@@ -115,6 +115,11 @@ Storage plans, minimum storage durations, Retention Lock, cloud deletion, Mirror
   with the automatic rule off. Only Protected files are eligible; an absent or
   untrusted Source Volume, unconfirmed protection, mismatch, changed content or
   unavailable cloud blocks release. GLACIER and DEEP_ARCHIVE are allowed.
+- A freed file (a **Local Release**, manual or automatic) is recorded as such,
+  not as a deletion on the server: it is never a Cloud Duplicate, Mirror Cleanup
+  never takes it, and its details say when FrostVault freed it. «Delete from
+  cloud» without «Only Cloud Duplicates» still deletes it and counts it apart
+  ([ADR-0058](adr/0058-a-local-release-is-not-a-deletion-on-the-server.md)).
 - Policy updates preserve omitted fields, so saving upload rules cannot silently
   replay an old automatic-release choice from another settings panel.
 - Release outcomes and blockages are audited and included in the weekly summary,

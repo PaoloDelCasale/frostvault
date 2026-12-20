@@ -17,6 +17,8 @@ const SKIP_REASONS = ["present_locally", "pending_work", "pending_cleanup", "con
 /**
  * One block, three rows (#725): what is deleted, what «Only Cloud Duplicates»
  * keeps, what is skipped. Counts go to `t` as numbers so plural keys resolve.
+ * The files to delete that «Free local space» left only in the cloud are
+ * named apart (#893): the Owner chose to keep them there.
  */
 function DeletionSummary({ preview, t }: { preview: CloudDeletionPreview; t: Translate }) {
   const selection = preview.mode === "selection";
@@ -28,6 +30,7 @@ function DeletionSummary({ preview, t }: { preview: CloudDeletionPreview; t: Tra
     : t("ui.cloud_purge_object", { count: preview.object_count });
   const split = selection && !preview.duplicates_only && preview.duplicate_count > 0 && preview.no_local_copy_count > 0;
   const excluded = selection && preview.duplicates_only ? preview.no_local_copy_count : 0;
+  const released = preview.released_count;
   const row = "grid grid-cols-[minmax(6rem,auto)_1fr] gap-x-3";
   return <dl className="grid gap-1.5 rounded-lg border border-line bg-canvas p-3 text-sm" data-testid="cloud-purge-summary">
     {preview.object_count > 0 ? <div className={row} data-testid="cloud-purge-preview">
@@ -36,6 +39,9 @@ function DeletionSummary({ preview, t }: { preview: CloudDeletionPreview; t: Tra
         <strong className="font-bold text-ink tabular-nums">{t("ui.cloud_purge_amount", { items, bytes: formatBytes(preview.byte_count) })}</strong>
         {split ? <span className="text-muted tabular-nums" data-testid="cloud-purge-split">
           {`${t("ui.cloud_purge_duplicates", { count: preview.duplicate_count })} · ${t("ui.cloud_purge_no_local_copy", { count: preview.no_local_copy_count })}`}
+        </span> : null}
+        {released > 0 ? <span className="text-muted tabular-nums" data-testid="cloud-purge-released">
+          {t("ui.cloud_purge_released", { count: released })}
         </span> : null}
       </dd>
     </div> : null}

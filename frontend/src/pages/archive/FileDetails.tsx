@@ -84,6 +84,8 @@ export function FileDetails({ target, t, onClose, onRecover, onRefresh }: { targ
               </Fact>}
               {Boolean(item.cloud_exists) && storage && <Fact label={t("details.recovery_time")}>{recovery?.tier ? recoveryTimeline({ tier: recovery.tier, ready_by: recovery.ready_by }, t).join(" · ") : t(recoveryTimeKey(storage))}</Fact>}
             </dl>
+            {/* A Local Release is not a deletion on the server (#893, ADR-0058). */}
+            {item.local_released_at && !item.local_exists && <p role="note" className="text-sm text-muted" data-testid="local-release-note">{t("details.local_released", { date: formatDateTime(item.local_released_at) })}</p>}
             {/* A Recovery in progress is shown, never offered again (#646). */}
             {recovery?.active
               ? <p role="status" data-testid="recovery-progress">{[t("recovery.in_progress"), t(`recovery.state.${recovery.state}`), ...recoveryDetails].join(" · ")}</p>

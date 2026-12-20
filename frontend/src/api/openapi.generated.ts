@@ -2198,6 +2198,11 @@ export interface components {
             no_local_copy_count: number;
             /** No Local Copy Bytes */
             no_local_copy_bytes: number;
+            /**
+             * Released Count
+             * @description The scheduled files whose Local Copy FrostVault released («Free local space»): the Owner chose to keep them only in the cloud; automatic cleanups never delete them (ADR-0058).
+             */
+            released_count: number;
             skipped: components["schemas"]["CloudDeletionSkipped"];
             /** Skipped Count */
             skipped_count: number;
@@ -4625,6 +4630,11 @@ export interface components {
             local_exists?: number | boolean;
             /** Local File Type */
             local_file_type?: string | null;
+            /**
+             * Local Released At
+             * @description When FrostVault released the Local Copy («Free local space»): the file is kept only in the cloud and no automatic cleanup deletes it (ADR-0058). Null otherwise, including a Local Copy deleted on the server.
+             */
+            local_released_at?: string | null;
             /** Local Size */
             local_size?: number | null;
             /** Name */

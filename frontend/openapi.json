@@ -5333,6 +5333,11 @@
             "type": "integer",
             "title": "No Local Copy Bytes"
           },
+          "released_count": {
+            "type": "integer",
+            "title": "Released Count",
+            "description": "The scheduled files whose Local Copy FrostVault released (\u00abFree local space\u00bb): the Owner chose to keep them only in the cloud; automatic cleanups never delete them (ADR-0058)."
+          },
           "skipped": {
             "$ref": "#/components/schemas/CloudDeletionSkipped"
           },
@@ -5377,6 +5382,7 @@
           "duplicate_bytes",
           "no_local_copy_count",
           "no_local_copy_bytes",
+          "released_count",
           "skipped",
           "skipped_count",
           "minimum_storage",
@@ -12764,6 +12770,18 @@
               }
             ],
             "title": "Local File Type"
+          },
+          "local_released_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Local Released At",
+            "description": "When FrostVault released the Local Copy (\u00abFree local space\u00bb): the file is kept only in the cloud and no automatic cleanup deletes it (ADR-0058). Null otherwise, including a Local Copy deleted on the server."
           },
           "local_size": {
             "anyOf": [
