@@ -98,6 +98,10 @@ Storage plans, minimum storage durations, Retention Lock, cloud deletion, Mirror
   the same key, as another version; neither file replaces the other. Emergency
   recovery without the catalog finds the renamed file under its earlier name
   (see [Metadata backups](metadata-backups.md#emergency-route-files-only)).
+  The file's details say "In the cloud under its previous name: <path>", and
+  the Recovery Kit section of the General page counts such files per Vault,
+  linking to that Vault's file list filtered to them. No key is ever moved
+  just for this.
 - Archive statistics, file-state badges, and Job progress refresh automatically
   while background operations are active.
 
