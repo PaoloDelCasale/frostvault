@@ -1376,6 +1376,18 @@
             }
           },
           {
+            "name": "kept_key",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Only files with a Kept Cloud Key (ADR-0057), across the whole Vault: the list is flat and ``directory`` is ignored.",
+              "default": false,
+              "title": "Kept Key"
+            },
+            "description": "Only files with a Kept Cloud Key (ADR-0057), across the whole Vault: the list is flat and ``directory`` is ignored."
+          },
+          {
             "name": "directory",
             "in": "query",
             "required": false,
@@ -1530,6 +1542,18 @@
               "default": 100,
               "title": "Page Size"
             }
+          },
+          {
+            "name": "kept_key",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Only files with a Kept Cloud Key (ADR-0057).",
+              "default": false,
+              "title": "Kept Key"
+            },
+            "description": "Only files with a Kept Cloud Key (ADR-0057)."
           }
         ],
         "responses": {
@@ -1816,6 +1840,24 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RecoveryKitStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/recovery-kit/kept-cloud-keys": {
+      "get": {
+        "summary": "Kept Cloud Key Counts",
+        "operationId": "kept_cloud_key_counts_api_recovery_kit_kept_cloud_keys_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeptCloudKeysResponse"
                 }
               }
             }
@@ -7837,6 +7879,56 @@
         ],
         "title": "JobsResponse"
       },
+      "KeptCloudKeysResponse": {
+        "properties": {
+          "vaults": {
+            "items": {
+              "$ref": "#/components/schemas/KeptCloudKeysVault"
+            },
+            "type": "array",
+            "title": "Vaults"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "vaults"
+        ],
+        "title": "KeptCloudKeysResponse",
+        "description": "Kept Cloud Keys per Vault (ADR-0057, #880): files a recovery without the catalog finds under a previous name. Only Vaults that have some."
+      },
+      "KeptCloudKeysVault": {
+        "properties": {
+          "vault_id": {
+            "type": "integer",
+            "title": "Vault Id"
+          },
+          "vault_name": {
+            "type": "string",
+            "title": "Vault Name"
+          },
+          "files": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Files",
+            "description": "Files whose Current is in the cloud under a previous name."
+          },
+          "browsable": {
+            "type": "boolean",
+            "title": "Browsable",
+            "description": "The Vault's file list opens (an operational Vault); false for a stopped Vault or a Vault Tombstone, whose cloud content stays."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "vault_id",
+          "vault_name",
+          "files",
+          "browsable"
+        ],
+        "title": "KeptCloudKeysVault"
+      },
       "LifecycleGuidedProfile": {
         "properties": {
           "transitions": {
@@ -12793,6 +12885,18 @@
               }
             ],
             "title": "Local Size"
+          },
+          "kept_cloud_key_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kept Cloud Key Path",
+            "description": "The earlier path whose cloud key holds the Current: a Kept Cloud Key, left by a rename of a cold Current (ADR-0057). A recovery without the catalog finds the file under this name. Null when the Current is under the key of its path, or there is none."
           },
           "name": {
             "type": "string",

@@ -132,6 +132,7 @@ describe("request cadence (#800)", () => {
 
   it("System page: mount and the Recovery Kit's 30 s refresh", async () => {
     const calls = record({
+      "/api/recovery-kit/kept-cloud-keys": { vaults: [] },
       "/api/recovery-kit": { configured: false, awaiting_backup: false, system_bucket: null, fingerprint: null, custody_acknowledged: false, metadata_restore: null },
       "/api/general/metadata-backups": { status: { last_status: "never", last_run: null, succeeded_count: 0, failed_count: 0 }, runs: [] },
       "/api/general/source-volumes": { items: [] },
@@ -145,6 +146,7 @@ describe("request cadence (#800)", () => {
       "GET /api/general/metadata-backups",
       "GET /api/general/source-volumes",
       "GET /api/recovery-kit",
+      "GET /api/recovery-kit/kept-cloud-keys",
     ]);
     calls.length = 0;
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });

@@ -26,6 +26,7 @@ export const apiQueryKeys = {
   billingExport: ["billing-export"] as const,
   uploadActivity: ["upload-activity"] as const,
   recoveryKit: ["recovery-kit"] as const,
+  keptCloudKeys: ["kept-cloud-keys"] as const,
   sourceVolumes: ["source-volumes"] as const,
   sourceDirectory: (volumeAlias: string, path: string) => ["source-directory", volumeAlias, path] as const,
 
@@ -41,8 +42,8 @@ export const apiQueryKeys = {
   vaultStats: (vaultId: number) => ["vault-stats", vaultId] as const,
   /** Prefix of every file list, of one Vault or across Vaults. */
   files: ["files"] as const,
-  fileList: (vaultId: number, list: { q: string; state: string; directory: string; page: number; global: boolean }, revision: number) =>
-    ["files", vaultId, list.q, list.state, list.directory, list.page, list.global, revision] as const,
+  fileList: (vaultId: number, list: { q: string; state: string; keptKey?: boolean; directory: string; page: number; global: boolean }, revision: number) =>
+    ["files", vaultId, list.q, list.state, Boolean(list.keptKey), list.directory, list.page, list.global, revision] as const,
   /** Prefix of the one file a link focuses in the list. */
   focusedFiles: ["file-detail"] as const,
   focusedFile: (vaultId: number, path: string | null, revision: number) => ["file-detail", vaultId, path, revision] as const,

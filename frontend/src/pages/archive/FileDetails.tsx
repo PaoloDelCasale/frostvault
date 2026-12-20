@@ -86,6 +86,8 @@ export function FileDetails({ target, t, onClose, onRecover, onRefresh }: { targ
             </dl>
             {/* A Local Release is not a deletion on the server (#893, ADR-0058). */}
             {item.local_released_at && !item.local_exists && <p role="note" className="text-sm text-muted" data-testid="local-release-note">{t("details.local_released", { date: formatDateTime(item.local_released_at) })}</p>}
+            {/* A Kept Cloud Key: the Current is still under an earlier name (ADR-0057, #880). */}
+            {item.kept_cloud_key_path && <p role="note" className="text-sm break-all text-muted" data-testid="kept-cloud-key-note">{t("details.kept_cloud_key", { path: item.kept_cloud_key_path })}</p>}
             {/* A Recovery in progress is shown, never offered again (#646). */}
             {recovery?.active
               ? <p role="status" data-testid="recovery-progress">{[t("recovery.in_progress"), t(`recovery.state.${recovery.state}`), ...recoveryDetails].join(" · ")}</p>

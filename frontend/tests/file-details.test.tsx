@@ -59,6 +59,16 @@ describe("deliberate file Details", () => {
     const summary = await screen.findByTestId("details-summary");
     expect(within(summary).queryByTestId("local-release-note")).toBeNull();
   });
+  it("names the earlier path whose cloud key holds the Current (#880)", async () => {
+    setup("protected", true, false, false, false, { kept_cloud_key_path: "2026/old name.jpg" });
+    const summary = await screen.findByTestId("details-summary");
+    expect(within(summary).getByTestId("kept-cloud-key-note")).toHaveTextContent("details.kept_cloud_key");
+  });
+  it("says nothing of a previous cloud name when the key is the file's own", async () => {
+    setup("protected", true, false, false, false, { kept_cloud_key_path: null });
+    const summary = await screen.findByTestId("details-summary");
+    expect(within(summary).queryByTestId("kept-cloud-key-note")).toBeNull();
+  });
   it("shows no expected class when the recorded class is the projection", async () => {
     versionExtra = { expected_storage_class: null, minimum_storage_until: null };
     setup("cloud_only", false);

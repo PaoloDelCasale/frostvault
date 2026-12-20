@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { apiQueryKeys, readOnMount, acknowledgeRecoveryKit, downloadRecoveryKit, fetchRecoveryKitStatus, type RecoveryKitStatus } from "@/api";
+import { apiQueryKeys, readOnMount, acknowledgeRecoveryKit, downloadRecoveryKit, fetchKeptCloudKeys, fetchRecoveryKitStatus, type RecoveryKitStatus } from "@/api";
 import { Panel } from "@/components/Panel";
 import { Button } from "@/components/ui/button";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/i18n/useI18n";
+import { vaultFilesUrl } from "@/router";
 
 export function RecoveryKitSection() {
   const { t } = useI18n();
@@ -16,6 +17,10 @@ export function RecoveryKitSection() {
   const loaded = useQuery({ queryKey: apiQueryKeys.recoveryKit, queryFn: fetchRecoveryKitStatus, ...readOnMount, refetchInterval: 30_000, refetchIntervalInBackground: true });
   useEffect(() => { if (loaded.data) setStatus(loaded.data); }, [loaded.data, loaded.dataUpdatedAt]);
   useEffect(() => { if (loaded.error) setError("recovery_kit.error"); }, [loaded.error, loaded.errorUpdatedAt]);
+  // Kept Cloud Keys (ADR-0057, #880): what the route without a catalog finds
+  // under a previous name. Read once per visit; hidden when there are none.
+  const kept = useQuery({ queryKey: apiQueryKeys.keptCloudKeys, queryFn: fetchKeptCloudKeys, ...readOnMount });
+  const keptVaults = (kept.data?.vaults ?? []).filter((vault) => vault.files > 0);
 
   async function download() {
     setBusy(true); setError("");
@@ -59,6 +64,15 @@ export function RecoveryKitSection() {
             {t("recovery_kit.awaiting_backup", { name: status.system_bucket.name, region: status.system_bucket.region })}
           </p>
           : status ? <p role="alert">{t("recovery_kit.unconfigured")}</p> : null}
+        {keptVaults.length > 0 && <div className="grid gap-1 text-sm" data-testid="kept-cloud-keys">
+          <p className="text-muted">{t("recovery_kit.kept_keys_intro")}</p>
+          <ul className="grid gap-1">{keptVaults.map((vault) => {
+            const label = t("recovery_kit.kept_keys_vault", { vault: vault.vault_name, count: vault.files });
+            return <li key={vault.vault_id} className="break-words">{vault.browsable
+              ? <a className="font-semibold text-ink underline" href={vaultFilesUrl(vault.vault_id, { kept_key: "1" })}>{label}</a>
+              : label}</li>;
+          })}</ul>
+        </div>}
         {status?.metadata_restore ? <p role="alert" data-testid="metadata-restore-warning">
           {t("recovery_kit.restore_warning", { date: formatDateTime(status.metadata_restore.backup_created_at), count: status.metadata_restore.updated_files })}
         </p> : null}

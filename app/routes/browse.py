@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import MISSING, BaseModel, ConfigDict, Field, RootModel
@@ -16,6 +16,7 @@ from ..services.source_layout import vault_local_access
 from ..services import audit_events as audit_event_store
 from ..services.file_listing import FileListing
 from ..services import metadata_backups as metadata_backup_service
+from ..services import kept_cloud_keys
 from ..services import recovery_kit as recovery_kit_service
 from ..services import notifications as notification_service
 from ..services.vaults import VAULT_ROW_SQL
@@ -96,6 +97,7 @@ class VaultFileListItem(ResponseModel):
     local_file_type: str | None | MISSING = MISSING
     local_released_at: str | None | MISSING = Field(default=MISSING, description="When FrostVault released the Local Copy («Free local space»): the file is kept only in the cloud and no automatic cleanup deletes it (ADR-0058). Null otherwise, including a Local Copy deleted on the server.")
     local_size: float | None | MISSING = MISSING
+    kept_cloud_key_path: str | None | MISSING = Field(default=MISSING, description="The earlier path whose cloud key holds the Current: a Kept Cloud Key, left by a rename of a cold Current (ADR-0057). A recovery without the catalog finds the file under this name. Null when the Current is under the key of its path, or there is none.")
     name: str
     path: str
     recover_eligible: bool | MISSING = MISSING
@@ -163,6 +165,7 @@ class FilesResponse(ResponseModel):
 def list_files(
     q: str = "",
     state: str = "",
+    kept_key: Annotated[bool, Query(description="Only files with a Kept Cloud Key (ADR-0057), across the whole Vault: the list is flat and ``directory`` is ignored.")] = False,
     directory: str = "",
     page: int = Query(1, ge=1),
     page_size: int = Query(100, ge=10, le=500),
@@ -178,6 +181,7 @@ def list_files(
             search=q,
             directory=directory,
             state=state,
+            kept_key=kept_key,
             page=page,
             page_size=page_size,
         )
@@ -211,6 +215,7 @@ def file_detail(path: str, vault: dict[str, Any] = Depends(vault_in_path)):
 def search_all_files(
     q: str = "", state: str = "", page: int = Query(1, ge=1),
     page_size: int = Query(100, ge=10, le=500),
+    kept_key: Annotated[bool, Query(description="Only files with a Kept Cloud Key (ADR-0057).")] = False,
     _: dict[str, Any] = Depends(current_user),
 ):
     """Search name/path across all protected Vaults, independent of Session choice."""
@@ -222,7 +227,7 @@ def search_all_files(
             unconfirmed, _manual = _protection_observation(connection, vault, access)
             scoped.append({**vault, "unconfirmed": unconfirmed})
         return FileListing(connection).search_protected_vaults(
-            scoped, search=q, state=state, page=page, page_size=page_size,
+            scoped, search=q, state=state, page=page, page_size=page_size, kept_key=kept_key,
         )
 
 
@@ -697,6 +702,27 @@ class RecoveryKitStatus(ResponseModel):
 def recovery_kit_status(_: dict[str, Any] = Depends(current_user)):
     with db() as connection:
         return recovery_kit_service.kit_status(connection)
+
+
+class KeptCloudKeysVault(ResponseModel):
+    model_config = ConfigDict(extra="forbid")
+    vault_id: int
+    vault_name: str
+    files: int = Field(ge=1, description="Files whose Current is in the cloud under a previous name.")
+    browsable: bool = Field(description="The Vault's file list opens (an operational Vault); false for a stopped Vault or a Vault Tombstone, whose cloud content stays.")
+
+
+class KeptCloudKeysResponse(ResponseModel):
+    """Kept Cloud Keys per Vault (ADR-0057, #880): files a recovery without the catalog finds under a previous name. Only Vaults that have some."""
+
+    model_config = ConfigDict(extra="forbid")
+    vaults: list[KeptCloudKeysVault]
+
+
+@router.get("/api/recovery-kit/kept-cloud-keys", response_model=passthrough(KeptCloudKeysResponse))
+def kept_cloud_key_counts(_: dict[str, Any] = Depends(current_user)):
+    with db() as connection:
+        return {"vaults": kept_cloud_keys.counts_by_vault(connection)}
 
 
 @router.get("/api/recovery-kit/download", response_class=Response, responses={200: {

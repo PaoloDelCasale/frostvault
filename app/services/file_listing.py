@@ -32,6 +32,7 @@ from .directory_aggregates import (
     stopped_upload_counts,
 )
 from .job_queue import OPEN_JOB_SQL
+from .kept_cloud_keys import kept_cloud_key_path_sql, kept_cloud_key_sql, vault_prefix_sql
 from .operation_policies import stopped_upload_sql
 from .protection_states import (
     CURRENT_JOIN_SQL, UNCONFIRMED_EXEMPT, VISIBLE_SQL, aggregate_state,
@@ -190,6 +191,7 @@ class FileListing:
         search: str = "",
         directory: str = "",
         state: str = "",
+        kept_key: bool = False,
         page: int = 1,
         page_size: int = 100,
     ) -> dict[str, Any]:
@@ -199,15 +201,18 @@ class FileListing:
         pages direct child files in SQL. Search mode filters and pages Vault
         File rows in SQL. Both paths keep ``last_listing_rows_materialized``
         equal to the returned page cardinality (not the descendant total).
+        ``kept_key`` lists only files with a Kept Cloud Key (#880): they can
+        be in any folder, so the list is flat, like a search of the Vault.
         """
         aggregate_status = ensure_directory_aggregates(self.connection, vault_id)
         page = max(1, int(page))
         page_size = max(1, int(page_size))
-        if search:
+        if search or kept_key:
             items, total = self._search_files_page(
                 vault_id,
                 search=search,
                 state=state,
+                kept_key=kept_key,
                 page=page,
                 page_size=page_size,
             )
@@ -234,7 +239,7 @@ class FileListing:
 
     def search_protected_vaults(
         self, vaults: list[dict[str, Any]], *, search: str, state: str,
-        page: int, page_size: int,
+        page: int, page_size: int, kept_key: bool = False,
     ) -> dict[str, Any]:
         """SQL-bounded cross-Vault search; never change Session selection.
 
@@ -247,6 +252,7 @@ class FileListing:
             listing = FileListing(self.connection, protection_unconfirmed=vault["unconfirmed"])
             clauses, values = listing.direct_child_file_clauses(
                 vault["id"], directory="", state=state, search=search or "%",
+                kept_key=kept_key,
             )
             sql = listing.file_row_select_sql(clauses, vault["id"])
             branches.append(f"SELECT scoped.*, %s::text AS vault_name FROM ({sql}) scoped")
@@ -346,12 +352,21 @@ class FileListing:
         directory: str,
         state: str,
         search: str = "",
+        kept_key: bool = False,
     ) -> tuple[list[str], list[Any]]:
+        """The WHERE of a listing (``f`` with its Current as ``cur``).
+
+        A search covers the whole Vault, a folder view its direct child
+        files; ``kept_key`` (files with a Kept Cloud Key, #880) the whole
+        Vault too.
+        """
         clauses = ["f.vault_id=%s"]
         params: list[Any] = [vault_id]
         if search:
             clauses.append("lower(f.path) LIKE lower(%s)")
             params.append(f"%{search}%")
+        elif kept_key:
+            pass  # any folder: kept keys are listed across the Vault
         elif directory:
             # Immediate children only; starts_with treats wildcards literally.
             clauses.append("starts_with(f.path, %s)")
@@ -372,6 +387,8 @@ class FileListing:
             else:
                 clauses.append(f"({self.protection_state_sql(vault_id)}) = %s")
                 params.append(state)
+        if kept_key:
+            clauses.append(kept_cloud_key_sql(vault_prefix_sql(vault_id)))
         return clauses, params
 
     def protection_state_sql(self, vault_id: int) -> str:
@@ -402,6 +419,7 @@ class FileListing:
                 f.local_mtime_ns,
                 f.local_sha256,
                 f.local_released_at,
+                {kept_cloud_key_path_sql(vault_prefix_sql(vault_id))} AS kept_cloud_key_path,
                 f.matched_version_id,
                 f.held_version_id,
                 f.reconciliation_block,
@@ -486,6 +504,9 @@ class FileListing:
                         row["local_released_at"].isoformat()
                         if row["local_released_at"] is not None else None
                     ),
+                    # The earlier path whose cloud key holds the Current: a
+                    # Kept Cloud Key (ADR-0057, #880); null otherwise.
+                    "kept_cloud_key_path": row["kept_cloud_key_path"],
                     "cloud_exists": int(cloud_exists),
                     "cloud_size": row["cloud_size"],
                     "storage_class": row["storage_class"],
@@ -578,12 +599,14 @@ class FileListing:
         state: str,
         page: int,
         page_size: int,
+        kept_key: bool = False,
     ) -> tuple[list[dict[str, Any]], int]:
         clauses, params = self.direct_child_file_clauses(
             vault_id,
             directory="",
             state=state,
             search=search,
+            kept_key=kept_key,
         )
         # The shared clauses already apply search, visibility and protection.
         total_row = self.connection.execute(

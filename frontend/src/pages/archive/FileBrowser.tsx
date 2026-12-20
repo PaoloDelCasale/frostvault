@@ -64,6 +64,8 @@ export function FileBrowser({ t, vaultId, vaultName, capabilities, problemCount 
   const scope = useMemo(() => vaultApi(vaultId), [vaultId]);
   const stats = useVaultStats(vaultId);
   const q = params.get("q") ?? "", state = params.get("state") ?? "", directory = params.get("directory") ?? "";
+  /** Files with a Kept Cloud Key (ADR-0057, #880): only from a link, never a fixed chip; flat across the Vault. */
+  const keptKey = params.get("kept_key") === "1";
   const allVaults = params.get("scope") === "all";
   const page = Math.max(1, Number(params.get("page")) || 1);
   const global = Boolean(q) && allVaults;
@@ -87,14 +89,15 @@ export function FileBrowser({ t, vaultId, vaultName, capabilities, problemCount 
     const pop = () => { const next = new URLSearchParams(window.location.search); setParams(next); setInput(next.get("q") ?? ""); setSelected([]); setDetails(null); };
     window.addEventListener("popstate", pop); return () => window.removeEventListener("popstate", pop);
   }, []);
-  const query = useQuery({ queryKey: apiQueryKeys.fileList(vaultId, { q, state, directory, page, global }, revision), queryFn: () => {
-    const search = new URLSearchParams({ q, state, directory: q ? "" : directory, page: String(page), page_size: String(PAGE_SIZE) });
+  const query = useQuery({ queryKey: apiQueryKeys.fileList(vaultId, { q, state, keptKey, directory, page, global }, revision), queryFn: () => {
+    const search = new URLSearchParams({ q, state, directory: q || keptKey ? "" : directory, page: String(page), page_size: String(PAGE_SIZE) });
+    if (keptKey) search.set("kept_key", "1");
     return global ? searchFiles(search) : scope.files(search);
   }, refetchInterval: 15_000 });
   const focusPath = params.get("file");
   const focus = useQuery({ queryKey: apiQueryKeys.focusedFile(vaultId, focusPath, revision), queryFn: () => scope.details(focusPath!), enabled: Boolean(focusPath) && !global });
   /** Excluded Folders are not observed (ADR-0044): one disk read of this level shows them (#754). */
-  const diskLevel = !global && !q && (state === "" || state === "excluded") && page === 1;
+  const diskLevel = !global && !q && !keptKey && (state === "" || state === "excluded") && page === 1;
   const disk = useQuery({ queryKey: apiQueryKeys.excludedFolders(vaultId, directory, revision), queryFn: () => scope.excludedFolders(directory), enabled: diskLevel, retry: false });
   const policy = useQuery({ queryKey: apiQueryKeys.operationPolicy(vaultId, revision), queryFn: () => scope.policy(), enabled: !global, retry: false });
   const excludedBy = diskLevel ? disk.data?.excluded_by ?? null : null;
@@ -186,7 +189,9 @@ export function FileBrowser({ t, vaultId, vaultName, capabilities, problemCount 
   const total = query.data?.total ?? 0;
   const from = total ? (page - 1) * PAGE_SIZE + 1 : 0, to = Math.min(page * PAGE_SIZE, total);
   const searching = Boolean(q);
-  const label = (target: Target) => global ? `${target.vaultName} / ${target.item.path}` : searching ? target.item.path : target.item.name;
+  /** A search or the kept-key list: files of any folder, named by path. */
+  const flat = searching || keptKey;
+  const label = (target: Target) => global ? `${target.vaultName} / ${target.item.path}` : flat ? target.item.path : target.item.name;
   function open(target: Target) {
     const item = target.item;
     if (item.type === "directory") openFolder(item.path);
@@ -213,7 +218,8 @@ export function FileBrowser({ t, vaultId, vaultName, capabilities, problemCount 
   const cloudDeletion = capabilities?.cloud_deletion_enabled !== false && !global;
   const purgeEligible = ({ item }: Target) => item.type === "directory" ? Number(item.available_actions?.["cloud-purge"] ?? 0) > 0 : item.state === "cloud_only" && !item.local_exists;
   const purgeOffered = cloudDeletion && (allResults || selected.some(purgeEligible));
-  const selectAllOffered = cloudDeletion && !allResults && allChecked && total > rows.length;
+  // «Select all» names the view by folder, search and state only: not offered on the kept-key list.
+  const selectAllOffered = cloudDeletion && !keptKey && !allResults && allChecked && total > rows.length;
   const checkbox = (target: Target) => <input className="size-5 accent-[var(--green)]" type="checkbox" aria-label={`${t("essential.select")} ${target.vaultName} / ${target.item.path}`} checked={checked(target)} onChange={() => toggle(target)} />;
   const highlighted = (target: Target) => target.item.path === focusPath;
   const menu = (target: ExclusionTarget) => global ? null : <ExclusionMenu target={target} t={t} vaultId={vaultId}
@@ -250,9 +256,11 @@ export function FileBrowser({ t, vaultId, vaultName, capabilities, problemCount 
         {FILTERS.map(([value, key]) => <button key={key} type="button" aria-pressed={state === value} data-filter={value || "all"}
           className="inline-flex min-h-11 items-center gap-2 rounded-badge border border-input bg-surface px-3.5 text-sm font-semibold hover:border-[var(--interactive-border-hover)] aria-pressed:border-green aria-pressed:bg-green-soft"
           onClick={() => update({ state: value, page: "", file: "" })}>{t(key)}{!global && stats.data && <>{" "}<span className="tabular-nums text-muted">{formatNumber(count(value))}</span></>}</button>)}
+        {keptKey && <span className="inline-flex min-h-11 items-center gap-1 rounded-badge border border-green bg-green-soft pl-3.5 text-sm font-semibold" data-testid="kept-key-filter">{t("files.chip_kept_key")}
+          <button type="button" className="inline-flex size-11 items-center justify-center rounded-badge hover:bg-canvas/60" aria-label={t("files.remove_kept_key")} onClick={() => update({ kept_key: "", page: "", file: "" })}><X className="size-4" aria-hidden="true" /></button></span>}
       </div>
     </div>
-    {!searching && <nav aria-label={t("files.breadcrumb")} data-testid="breadcrumbs" className="flex min-w-0 flex-wrap items-center gap-1 text-sm">
+    {!flat && <nav aria-label={t("files.breadcrumb")} data-testid="breadcrumbs" className="flex min-w-0 flex-wrap items-center gap-1 text-sm">
       <button type="button" className="min-h-11 rounded px-1 font-bold hover:underline" data-directory="" onClick={() => openFolder("")}>{vaultName}</button>
       {directory.split("/").filter(Boolean).map((part, index, parts) => <span key={index} className="inline-flex min-w-0 items-center gap-1"><ChevronRight className="size-4 shrink-0 text-muted" aria-hidden="true" />
         <button type="button" data-directory={parts.slice(0, index + 1).join("/")} aria-current={index === parts.length - 1 ? "location" : undefined} className="min-h-11 rounded px-1 break-all hover:underline aria-[current=location]:font-semibold" onClick={() => openFolder(parts.slice(0, index + 1).join("/"))}>{part}</button></span>)}
@@ -346,7 +354,7 @@ export function FileBrowser({ t, vaultId, vaultName, capabilities, problemCount 
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm">{diskLabel}{entry.type === "file" && <span className="tabular-nums text-muted">{formatBytes(entry.size)}</span>}</div></div>
       {menu(entryTarget(entry))}
     </li>)}</ul>
-    {query.data?.items.length === 0 && query.data.aggregate_status !== "loading" && !uncatalogued.length && !excludedBy && <p className="rounded-card border border-dashed border-line p-6 text-center text-muted" data-testid="file-list-empty" data-empty={searching ? "search" : state ? "filter" : "folder"}>{t(searching ? "ui.empty_no_matches" : state ? "ui.empty_filter" : "ui.empty_folder")}</p>}
+    {query.data?.items.length === 0 && query.data.aggregate_status !== "loading" && !uncatalogued.length && !excludedBy && <p className="rounded-card border border-dashed border-line p-6 text-center text-muted" data-testid="file-list-empty" data-empty={searching ? "search" : keptKey ? "kept_key" : state ? "filter" : "folder"}>{t(searching ? "ui.empty_no_matches" : keptKey ? "files.kept_key_empty" : state ? "ui.empty_filter" : "ui.empty_folder")}</p>}
     {total > 0 && <nav aria-label={t("files.pages")} className="flex flex-wrap items-center justify-between gap-2">
       <p data-testid="page-label" className="text-sm text-muted tabular-nums">{t("files.range", { from: formatNumber(from), to: formatNumber(to), total: formatNumber(total) })}</p>
       {total > PAGE_SIZE && <div className="flex gap-2">
