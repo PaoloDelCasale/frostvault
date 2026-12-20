@@ -69,7 +69,7 @@ PREVIEW_KEYS = {
     "object_count", "version_count", "delete_marker_count", "byte_count", "fingerprint", "mode",
     "duplicates_only", "eligible_count", "eligible_bytes", "duplicate_count", "duplicate_bytes",
     "no_local_copy_count", "no_local_copy_bytes", "skipped", "skipped_count", "minimum_storage",
-    "retention_lock",
+    "retention_lock", "released_count",
 }
 ESTIMATE_KEYS = {
     "path", "archive_version_id", "requires_restore", "restore_object_irreversible",

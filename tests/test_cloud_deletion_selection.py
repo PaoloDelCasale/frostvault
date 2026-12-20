@@ -46,14 +46,21 @@ class SelectionFixture(fixtures.CloudDeletionFixture):
         self.assertEqual(self.job(int(job["id"]))["status"], "completed")
         return str(file_id)
 
-    def lose(self, path: str, file_id: str) -> None:
+    def lose(self, path: str, file_id: str, *, released: bool = False) -> None:
         (self.source / path).unlink()
         with self.db() as connection:
-            LocalCopies(connection).mark_local_copy_missing(file_id, observed_at=storage.now_iso())
+            LocalCopies(connection).mark_local_copy_missing(
+                file_id, observed_at=storage.now_iso(), released=released)
 
     def cloud_only_at(self, path: str, payload: bytes) -> str:
         file_id = self.put(path, payload)
         self.lose(path, file_id)
+        return file_id
+
+    def freed_at(self, path: str, payload: bytes) -> str:
+        """A file whose Local Copy FrostVault released (a Local Release, #893)."""
+        file_id = self.put(path, payload)
+        self.lose(path, file_id, released=True)
         return file_id
 
     def preview(self, **selection) -> cloud_deletion.DeletionPreview:
@@ -206,6 +213,43 @@ class DuplicateDefinitionTests(SelectionFixture):
         with self.assertRaises(cloud_deletion.CloudDeletionError):
             self.stop("delete")
         self.assertEqual(self.count("SELECT 1 FROM jobs WHERE action='cloud-purge'"), 0)
+
+
+class LocalReleaseSelectionTests(SelectionFixture):
+    """#893 (ADR-0058): a freed file is never a Cloud Duplicate, but stays
+    selectable as Cloud-only, counted apart, when the Owner deletes by hand."""
+
+    def test_a_freed_file_is_not_a_duplicate_and_is_counted_apart(self) -> None:
+        self.put("new/photo.jpg", PHOTO)
+        self.freed_at("old/photo.jpg", PHOTO)            # same content protected elsewhere
+        self.cloud_only_at("old/copy.jpg", PHOTO)        # a real Cloud Duplicate
+        preview = self.preview(directories=["old"])
+        self.assertEqual((preview.eligible_count, preview.duplicate_count, preview.released_count),
+                         (2, 1, 1))
+        self.assertEqual(preview.as_dict()["released_count"], 1)
+        only = self.preview(directories=["old"], duplicates_only=True)
+        self.assertEqual((only.object_count, only.released_count), (1, 0))
+        scheduled = self.schedule(paths=[], directories=["old"], duplicates_only=True)
+        self.assertEqual(self.scheduled_paths(scheduled.group_id), ["old/copy.jpg"])
+
+    def test_an_exact_freed_file_is_deleted_only_without_the_duplicates_filter(self) -> None:
+        self.put("new/photo.jpg", PHOTO)
+        self.freed_at("old/photo.jpg", PHOTO)
+        with self.assertRaisesRegex(cloud_deletion.CloudDeletionError, "Cloud Duplicate"):
+            self.preview(paths=["old/photo.jpg"], duplicates_only=True)
+        exact = self.preview(paths=["old/photo.jpg"])
+        self.assertEqual((exact.object_count, exact.duplicate_count, exact.released_count), (1, 0, 1))
+        self.assertEqual(len(self.schedule(paths=["old/photo.jpg"]).job_ids), 1)
+
+    def test_stop_protection_still_deletes_a_freed_file(self) -> None:
+        file_id = self.put("old/original.jpg", ORIGINAL)
+        self.lose("old/original.jpg", file_id, released=True)
+        (self.source / "report.txt").unlink()
+        with self.db() as connection:
+            LocalCopies(connection).mark_local_copy_missing(self.file_id, observed_at=storage.now_iso())
+        self.stop("delete")
+        self.assertEqual(self.count("SELECT 1 FROM jobs WHERE action='cloud-purge' AND file_id=%s",
+                                    file_id), 1)
 
 
 class ListingSelectionTests(SelectionFixture):

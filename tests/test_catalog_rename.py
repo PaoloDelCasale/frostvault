@@ -54,6 +54,7 @@ class _CatalogFixture(FrostVaultTestCase):
         gone_at: str = "2026-07-21T11:00:00+00:00",
         new_seen: str = "2026-07-21T11:00:00+00:00",
         protected: bool = False,
+        released: bool = False,
     ) -> tuple[str, str]:
         local_copies = LocalCopies(connection)
         old_id = local_copies.observe_local_copy(
@@ -64,7 +65,7 @@ class _CatalogFixture(FrostVaultTestCase):
         if protected:
             protect(connection, 2, old_path, old_digest,
                     provider_version_id=f"rename-{uuid.uuid4()}")
-        local_copies.mark_local_copy_missing(old_id, observed_at=gone_at)
+        local_copies.mark_local_copy_missing(old_id, observed_at=gone_at, released=released)
         new_id = local_copies.observe_local_copy(
             vault_id=2, path=new_path, file_type="regular", size=new_size,
             mtime_ns=100, observed_at=new_seen,
@@ -112,6 +113,26 @@ class RenameMatchingTests(_CatalogFixture):
         # Path History holds only the closed mapping.
         self.assertEqual(files, 1)
         self.assertEqual(closed, [{"file_id": old_id, "path": "reports/old-name.txt"}])
+
+    def test_an_inferred_rename_onto_a_present_copy_ends_a_local_release(self) -> None:
+        """#893: a freed file moved onto a present Local Copy is no longer released."""
+        with self.connect() as connection:
+            old_id, _new_id = self.seed_rename(
+                connection, old_path="reports/old-name.txt", new_path="reports/new-name.txt",
+                released=True,
+            )
+            released = connection.execute(
+                "SELECT local_released_at FROM files WHERE id=%s", (old_id,)).fetchone()
+            FileRenames(connection).confirm_file_rename(
+                vault_file_id=old_id, new_path="reports/new-name.txt",
+                changed_at="2026-07-21T11:05:00+00:00", vault_id=2,
+            )
+            row = connection.execute(
+                "SELECT path, local_presence, local_released_at FROM files WHERE id=%s",
+                (old_id,)).fetchone()
+        self.assertIsNotNone(released["local_released_at"])
+        self.assertEqual((row["path"], row["local_presence"], row["local_released_at"]),
+                         ("reports/new-name.txt", "present", None))
 
     def test_unique_but_stale_digest_match_remains_a_new_file(self) -> None:
         with self.connect() as connection:

@@ -94,6 +94,7 @@ class VaultFileListItem(ResponseModel):
     integrity: str | None | MISSING = MISSING
     local_exists: float | bool | MISSING = MISSING
     local_file_type: str | None | MISSING = MISSING
+    local_released_at: str | None | MISSING = Field(default=MISSING, description="When FrostVault released the Local Copy («Free local space»): the file is kept only in the cloud and no automatic cleanup deletes it (ADR-0058). Null otherwise, including a Local Copy deleted on the server.")
     local_size: float | None | MISSING = MISSING
     name: str
     path: str

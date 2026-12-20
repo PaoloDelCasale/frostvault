@@ -180,6 +180,18 @@ class SelectionTests(DuplicateCleanupFixture):
             self.configure()
         self.assertEqual(refused.exception.reason, "stopped")
 
+    def test_a_freed_file_is_never_a_candidate(self) -> None:
+        """#893: «Free local space» keeps the file in the cloud, duplicate or not."""
+        self.put("new/photo.jpg", PHOTO)
+        freed = self.freed_at("old/photo.jpg", PHOTO)
+        self.age(freed)
+        self.moved("video.mp4", VIDEO)
+        self.configure()
+        current = self.status()["current"]
+        self.assertEqual((current["count"], current["bytes"]), (1, len(VIDEO)))
+        outcome = self.run_cleanup()
+        self.assertEqual(self.scheduled_paths(outcome["group_id"]), ["old/video.mp4"])
+
 
 class CapTests(DuplicateCleanupFixture):
 
@@ -250,6 +262,31 @@ class ExecutionTests(DuplicateCleanupFixture):
         self.assertEqual((audit["actor"], audit["detail"]["revoked"], audit["detail"]["paths"]),
                          ("system", 1, ["old/photo.jpg"]))
         self.assertEqual(self.rows("SELECT id FROM cleanup_batches"), [], "no grant is left open")
+
+    def test_a_freed_member_is_skipped_alone_and_recorded(self) -> None:
+        """#893: a group scheduled before the Local Release was recorded (the
+        backfill of migration 0021) skips that member at execution."""
+        group, photo, video = self.automatic_group()
+        with self.db() as connection:
+            connection.execute("UPDATE files SET local_released_at=now() WHERE path='old/photo.jpg'")
+        self.drain(group)
+        self.assertEqual(self.path_statuses(group), {"old/photo.jpg": "cancelled", "old/video.mp4": "completed"})
+        self.assert_deleted_version("old/photo.jpg", photo, False)
+        self.assert_deleted_version("old/video.mp4", video, True)
+        [skipped] = self.rows("SELECT message FROM jobs j JOIN files f ON f.id=j.file_id "
+                              "WHERE j.group_id=%s AND f.path='old/photo.jpg'", group)
+        self.assertEqual(skipped["message"], f"Skipped: {cloud_deletion.LOCAL_RELEASE_SKIP}")
+        [audit] = self.rows("SELECT detail FROM audit_events WHERE event='cloud_deletion.files_revoked'")
+        self.assertEqual(audit["detail"]["reasons"], {cloud_deletion.LOCAL_RELEASE_SKIP: 1})
+
+    def test_a_manual_group_still_deletes_a_freed_member(self) -> None:
+        photo_id = self.put("old/photo.jpg", PHOTO)
+        self.lose("old/photo.jpg", photo_id, released=True)
+        photo = self.current(photo_id)
+        manual = self.schedule(paths=["old/photo.jpg"])
+        self.drain(manual.group_id)
+        self.assertEqual(self.statuses(manual.group_id), ["completed"])
+        self.assert_deleted_version("old/photo.jpg", photo, True)
 
     def test_a_present_entry_skips_only_that_member_of_an_automatic_group(self) -> None:
         group, photo, video = self.automatic_group()

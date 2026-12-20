@@ -49,6 +49,16 @@ describe("deliberate file Details", () => {
     expect(within(summary).getByText("details.expected_class_help")).toBeInTheDocument();
     expect(within(summary).getByTestId("minimum-storage-until")).toHaveTextContent("(details.estimated)");
   });
+  it("says when FrostVault freed a Cloud-only file and that automatic cleanups keep it (#893)", async () => {
+    setup("cloud_only", false, false, false, false, { local_released_at: "2026-12-01T10:00:00+00:00" });
+    const summary = await screen.findByTestId("details-summary");
+    expect(within(summary).getByTestId("local-release-note")).toHaveTextContent("details.local_released");
+  });
+  it("says nothing of a Local Release for a file deleted on the server", async () => {
+    setup("cloud_only", false, false, false, false, { local_released_at: null });
+    const summary = await screen.findByTestId("details-summary");
+    expect(within(summary).queryByTestId("local-release-note")).toBeNull();
+  });
   it("shows no expected class when the recorded class is the projection", async () => {
     versionExtra = { expected_storage_class: null, minimum_storage_until: null };
     setup("cloud_only", false);

@@ -1988,7 +1988,8 @@ _JOURNAL_COLUMNS_SQL = """
     id, local_presence, local_file_type, local_size, local_mtime_ns,
     local_sha256, local_part_size, local_part_sha256, matched_version_id,
     held_version_id, local_seen_at,
-    local_observed_at, local_content_observed_at, local_recovered_at
+    local_observed_at, local_content_observed_at, local_recovered_at,
+    local_released_at
 """
 
 
@@ -2083,7 +2084,8 @@ def _restore_journal_entries(
                 local_mtime_ns=%s, local_sha256=%s, local_part_size=%s,
                 local_part_sha256=%s, matched_version_id=%s,
                 held_version_id=%s, local_seen_at=%s, local_observed_at=%s,
-                local_content_observed_at=%s, local_recovered_at=%s
+                local_content_observed_at=%s, local_recovered_at=%s,
+                local_released_at=%s
             WHERE id=%s AND vault_id=%s AND local_seen_at=%s
             """,
             (
@@ -2100,6 +2102,7 @@ def _restore_journal_entries(
                 snapshot["local_observed_at"],
                 snapshot["local_content_observed_at"],
                 snapshot["local_recovered_at"],
+                snapshot.get("local_released_at"),
                 snapshot["id"],
                 vault_id,
                 _scan_timestamp(scan_id),
@@ -3481,7 +3484,7 @@ def _reconcile_interrupted_job(connection: Any, job: dict[str, Any], *, timestam
                     outcome = "failed"
                 else:
                     LocalCopies(connection).mark_local_copy_missing(
-                        job["file_id"], observed_at=timestamp
+                        job["file_id"], observed_at=timestamp, released=True
                     )
                     message = "Local space freed (reconciled after restart)"
                     outcome = "completed"
@@ -4407,6 +4410,7 @@ def _process_free_space(job: dict[str, Any]) -> None:
             local_copies.mark_local_copy_missing(
                 target["vault_file_id"],
                 observed_at=now_iso(),
+                released=True,
             )
         else:
             if stat.S_ISREG(replacement_stat.st_mode):

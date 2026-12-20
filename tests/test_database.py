@@ -468,6 +468,68 @@ class StartupGuardTests(_GuardFixture):
             {"id": 3, "root_identity": None, "retired_root_identities": []},
         ])
 
+    def test_catalog_of_the_previous_revision_records_its_local_releases(self) -> None:
+        """#893: a file absent today whose latest completed free-space Job
+        released its Current (and was not seen since) is a Local Release, at
+        that Job's completion; nothing else is invented."""
+        from tests.catalog_support import protect
+
+        _migrate_to(self.dsn, "0020_kept_cloud_key_copies")
+        digest = "ab" * 32
+        early, finished, late = ("2026-12-01T10:00:00+00:00", "2026-12-02T10:00:00+00:00",
+                                 "2026-12-03T10:00:00+00:00")
+        with self.database.connect() as connection:
+            fixtures.seed_vault(connection, id=2, source_root="/sources/docs")
+            ids: dict[str, str] = {}
+            versions: dict[str, str] = {}
+            for name in ("freed", "changed", "deleted", "back", "seen_again", "failed_last"):
+                ids[name] = str(connection.execute(
+                    """INSERT INTO files(vault_id, path, path_since, local_presence, local_file_type,
+                                         local_size, local_mtime_ns, local_sha256, local_seen_at,
+                                         local_observed_at, local_content_observed_at)
+                       VALUES (2, %s, %s, 'present', 'regular', 9, 100, decode(%s, 'hex'), %s, %s, %s)
+                       RETURNING id""",
+                    (f"{name}.bin", early, digest, early, early, early)).fetchone()["id"])
+                versions[name] = protect(connection, 2, f"{name}.bin", digest,
+                                         provider_version_id=f"v-{name}")
+
+            def job(name: str, status: str, at: str, version: str | None = None) -> None:
+                connection.execute(
+                    """INSERT INTO jobs(vault_id, file_id, archive_version_id, action, status, origin,
+                                        requested_at, updated_at, finished_at)
+                       VALUES (2, %s, %s, 'free-space', %s, 'manual', %s, %s, %s)""",
+                    (ids[name], version or versions[name], status, at, at, at))
+
+            job("freed", "completed", early)
+            job("freed", "completed", finished)  # the latest completed one counts
+            job("changed", "completed", finished)
+            job("back", "completed", finished)
+            job("seen_again", "completed", finished)
+            job("failed_last", "completed", early)
+            job("failed_last", "failed", finished)  # a later failed attempt does not hide it
+            # Current changed after the release: the released Current is gone.
+            connection.execute("UPDATE jobs SET archive_version_id=NULL WHERE file_id=%s",
+                               (ids["changed"],))
+            connection.execute(
+                "UPDATE files SET local_presence='missing', local_observed_at=%s "
+                "WHERE path <> 'back.bin'", (finished,))
+            connection.execute("UPDATE files SET local_seen_at=%s WHERE id=%s",
+                               (late, ids["seen_again"]))
+            connection.commit()
+        self.assertIs(prepare_schema(self.dsn), SchemaState.OUTDATED)
+        self.assertEqual(_revision(self.database), [HEAD_SCHEMA_REVISION])
+        with self.database.connect() as connection:
+            released = {row["path"]: row["local_released_at"] for row in connection.execute(
+                "SELECT path, local_released_at FROM files").fetchall()}
+            with self.assertRaises(psycopg.errors.CheckViolation):
+                connection.execute("UPDATE files SET local_released_at=now() WHERE id=%s",
+                                   (ids["back"],))
+            connection.rollback()
+        self.assertEqual({path: at.isoformat() if at else None for path, at in released.items()}, {
+            "freed.bin": finished, "changed.bin": None, "deleted.bin": None, "back.bin": None,
+            "seen_again.bin": None, "failed_last.bin": early,
+        })
+
     def test_failed_upgrade_leaves_the_catalog_at_its_revision(self) -> None:
         _migrate_to(self.dsn, "0001_baseline")
         upgrade = schema_guard._alembic_upgrade

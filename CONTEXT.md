@@ -119,8 +119,9 @@ _Avoid_: Purge now, Hide, Sync deletion
 **Cloud Duplicate**:
 A Cloud-only Vault File whose content is still present as a Local Copy, and
 protected by a verified Current Snapshot with the same content, at another path
-of the same Vault. Deleting it from the cloud loses no content; a Cloud-only
-file without such a copy is the only remaining copy of its content.
+of the same Vault, and not left by a Local Release. Deleting it from the cloud
+loses no content; a Cloud-only file without such a copy is the only remaining
+copy of its content.
 _Avoid_: Orphan, Leftover, Copy, Conflict
 
 **Automatic Duplicate Cleanup**:
@@ -138,8 +139,9 @@ optionally only under chosen folders, as one Delayed Cloud Deletion, with the
 same delay and cancellation. Unlike Automatic Duplicate Cleanup it deletes the
 only remaining copy of that content, so the cloud then mirrors the server and
 no longer protects against a deletion on the server; it suits copies that are
-already backups. A file never seen locally is never scheduled, and above its
-cap it schedules nothing and asks the Owner to confirm by hand.
+already backups. A file never seen locally, or left by a Local Release, is
+never scheduled, and above its cap it schedules nothing and asks the Owner to
+confirm by hand.
 _Avoid_: Sync deletion, Auto-purge, Automatic Duplicate Cleanup, Retention
 
 **Vault Tombstone**:
@@ -172,6 +174,14 @@ _Avoid_: Stale key, failed rename
 The observed filesystem representation of a Vault File, including its last known
 content fingerprint even when it is no longer present.
 _Avoid_: Source file, local version
+
+**Local Release**:
+FrostVault's own removal of a Local Copy whose cloud content it has verified,
+by the Owner's «Free local space» or by the Vault's automatic rule. The file
+did not leave the server: the Owner chose to keep it only in the cloud, so no
+automatic cleanup ever deletes it. It ends when a Local Copy is observed at
+the file again.
+_Avoid_: Deletion, Missing, Gone from the server, Cleanup
 
 **Source Device**:
 The disk a Local Copy's bytes are read from, which may differ from file to

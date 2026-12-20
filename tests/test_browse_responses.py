@@ -28,6 +28,7 @@ T = "2026-11-03T10:00:00+00:00"
 
 FILE_KEYS = {
     "type", "id", "name", "path", "local_exists", "local_size", "modified_at", "local_file_type",
+    "local_released_at",
     "cloud_exists", "cloud_size", "storage_class", "integrity", "availability",
     "current_version_id", "pending_version_id", "recoverable", "upload_verification_requested",
     "verification_method", "verification_fallback_reason", "verification_egress_bytes",

@@ -316,7 +316,9 @@ class FileRenames:
                 local_mtime_ns=%s, local_sha256=%s, local_part_size=%s,
                 local_part_sha256=%s, local_seen_at=%s,
                 local_observed_at=%s, local_content_observed_at=%s,
-                matched_version_id=NULL, held_version_id=NULL
+                matched_version_id=NULL, held_version_id=NULL,
+                -- Moved onto a present Local Copy: a Local Release ends (ADR-0058).
+                local_released_at=NULL
             WHERE id=%s AND vault_id=%s AND generation=%s
             """,
             (

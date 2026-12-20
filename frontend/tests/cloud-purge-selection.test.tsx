@@ -16,7 +16,7 @@ const preview = (overrides: Partial<CloudDeletionPreview> = {}): CloudDeletionPr
   object_count: 2149, version_count: 2149, delete_marker_count: 0, byte_count: 6_270_000_000,
   fingerprint: "a".repeat(64), mode: "selection", duplicates_only: true,
   eligible_count: 2163, eligible_bytes: 6_600_000_000, duplicate_count: 2149, duplicate_bytes: 6_270_000_000,
-  no_local_copy_count: 14, no_local_copy_bytes: 330_000_000,
+  no_local_copy_count: 14, no_local_copy_bytes: 330_000_000, released_count: 0,
   skipped: { present_locally: 137496, pending_work: 0, pending_cleanup: 0, conflict: 0, not_verified: 0, no_exact_version: 0 },
   skipped_count: 137496, minimum_storage: null, retention_lock: null, ...overrides,
 });
@@ -165,6 +165,24 @@ describe("«Delete from cloud?» summary in Italian and English (#725)", () => {
       expect(document.body.textContent).not.toMatch(/ui\./);
       expect(screen.getByTestId("cloud-purge-split")).toBeInTheDocument();
       expect(screen.queryByTestId("cloud-purge-excluded")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("cloud-purge-released")).not.toBeInTheDocument();
+    });
+  }
+
+  // #893: files left only in the cloud by «Free local space» are named apart.
+  const released = [
+    { locale: "it", expected: "1 liberato da FrostVault con «Libera spazio locale»: hai scelto di tenerlo solo nel cloud" },
+    { locale: "en", expected: "2 freed by FrostVault with «Free local space»: you chose to keep them only in the cloud" },
+  ];
+  for (const { locale, expected } of released) {
+    it(`counts the files freed by FrostVault apart in ${locale}`, () => {
+      const messages = catalog(locale);
+      const tr = (key: string, params?: Record<string, string | number>) => translate(messages, key, params, locale);
+      const count = locale === "it" ? 1 : 2;
+      render(<CloudPurgeDialog open onOpenChange={() => undefined} path="upload/" vaultName="Immich" settings={null}
+        preview={preview({ duplicates_only: false, object_count: 3, duplicate_count: 1, eligible_count: 3, no_local_copy_count: 2, released_count: count })}
+        t={tr} duplicatesOnly={false} onDuplicatesOnlyChange={() => undefined} onConfirm={() => undefined} />);
+      expect(screen.getByTestId("cloud-purge-released")).toHaveTextContent(expected);
     });
   }
 });

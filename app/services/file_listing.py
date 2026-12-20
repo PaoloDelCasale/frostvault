@@ -401,6 +401,7 @@ class FileListing:
                 f.local_size,
                 f.local_mtime_ns,
                 f.local_sha256,
+                f.local_released_at,
                 f.matched_version_id,
                 f.held_version_id,
                 f.reconciliation_block,
@@ -479,6 +480,12 @@ class FileListing:
                         if row["local_mtime_ns"] is not None else None
                     ),
                     "local_file_type": row["local_file_type"],
+                    # FrostVault released the Local Copy (ADR-0058): kept only
+                    # in the cloud, never deleted by an automatic cleanup.
+                    "local_released_at": (
+                        row["local_released_at"].isoformat()
+                        if row["local_released_at"] is not None else None
+                    ),
                     "cloud_exists": int(cloud_exists),
                     "cloud_size": row["cloud_size"],
                     "storage_class": row["storage_class"],

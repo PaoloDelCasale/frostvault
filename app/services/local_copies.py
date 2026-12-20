@@ -16,6 +16,11 @@ the Source. This Module owns that observation and nothing else writes it:
   :meth:`LocalCopies.publish_local_fingerprint`,
   :meth:`LocalCopies.retire_local_fingerprint`,
   :meth:`LocalCopies.publish_recovered_local_copy`);
+- its Local Release (ADR-0058): ``local_released_at`` is set only when
+  FrostVault itself released the Local Copy
+  (``mark_local_copy_missing(..., released=True)``) and ends whenever a Local
+  Copy is observed at the file again; a scan or the watcher seeing the path
+  still absent keeps it;
 - its explicit protection state: the pending timer and the reconciliation
   block (:meth:`LocalCopies.record_pending_files`,
   :meth:`LocalCopies.block_reconciliation`,
@@ -243,7 +248,9 @@ class LocalCopies:
                     THEN EXCLUDED.local_observed_at
                     ELSE COALESCE(f.local_content_observed_at, EXCLUDED.local_observed_at)
                 END,
-                local_recovered_at = COALESCE(EXCLUDED.local_recovered_at, f.local_recovered_at)
+                local_recovered_at = COALESCE(EXCLUDED.local_recovered_at, f.local_recovered_at),
+                -- A Local Copy observed again ends a Local Release (ADR-0058).
+                local_released_at = NULL
             RETURNING f.path, f.id
             """,
             (
@@ -274,17 +281,27 @@ class LocalCopies:
         mark_paths_dirty(self.connection, vault_id, paths)
         return {path: file_ids[path] for path in paths}
 
-    def mark_local_copy_missing(self, vault_file_id: str, *, observed_at: Any) -> None:
-        """Record that the observed Local Copy is gone, keeping its fingerprint."""
+    def mark_local_copy_missing(
+        self, vault_file_id: str, *, observed_at: Any, released: bool = False,
+    ) -> None:
+        """Record that the observed Local Copy is gone, keeping its fingerprint.
+
+        ``released``: FrostVault itself removed it, a Local Release (ADR-0058,
+        a ``free-space`` Job or its reconciliation after a restart), recorded
+        at ``observed_at``; no automatic cleanup ever deletes the file then.
+        Otherwise a Local Release already recorded is kept.
+        """
+        stamp = required_timestamp(observed_at)
         row = self.connection.execute(
             """
             UPDATE files
             SET local_presence='missing', local_observed_at=%s,
+                local_released_at=CASE WHEN %s THEN %s ELSE local_released_at END,
                 generation=generation + 1
             WHERE id=%s AND local_presence IS NOT NULL
             RETURNING vault_id, path
             """,
-            (required_timestamp(observed_at), vault_file_id),
+            (stamp, released, stamp, vault_file_id),
         ).fetchone()
         if row is not None:
             mark_path_dirty(self.connection, int(row["vault_id"]), row["path"])
@@ -317,7 +334,7 @@ class LocalCopies:
                     WHEN CAST(%s AS text)='present' THEN {_only_cloud_copy_sql("f")}
                 END,
                 local_seen_at=%s, local_observed_at=%s,
-                local_content_observed_at=%s
+                local_content_observed_at=%s, local_released_at=NULL
             WHERE f.id=%s
             RETURNING f.vault_id, f.path
             """,
@@ -575,7 +592,7 @@ class LocalCopies:
                 END,
                 local_seen_at = %(stamp)s, local_observed_at = %(stamp)s,
                 local_content_observed_at = %(stamp)s,
-                local_recovered_at = %(stamp)s
+                local_recovered_at = %(stamp)s, local_released_at = NULL
             WHERE f.id = %(id)s
               AND f.generation = %(generation)s
               AND f.local_presence IS DISTINCT FROM 'present'
