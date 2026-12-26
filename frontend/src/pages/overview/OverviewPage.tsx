@@ -19,6 +19,13 @@ import { formatBytes, formatMonth, formatMoney } from "@/lib/format";
 import { vaultFilesUrl } from "@/router";
 
 const STATS_REFRESH_MS = 60_000;
+/** Keeps «2026-12» on one line in a narrow tile. */
+const NON_BREAKING_HYPHEN = "\u2011";
+/**
+ * Tighter columns until the table has room for all seven at ease. System fonts
+ * differ in width: the widest common one (DejaVu Sans) must still fit.
+ */
+const cellPadding = "px-1.5 first:pl-3 last:pr-3 @min-[54rem]:px-3";
 type SortKey = "name" | "state" | "protected" | "local" | "cloud" | "cost" | "problems";
 /** Worst first, so an ascending sort puts the Vaults that need attention on top. */
 const STATE_RANK: Record<string, number> = { problem: 1, unconfirmed: 2, pending: 3, stopped: 4, cloud_only: 5, protected: 6, unsupported: 7, excluded: 8, empty: 9, unknown: 10 };
@@ -54,10 +61,10 @@ function Tile({ icon, label, value, detail, tone = "neutral", testId }: {
   icon: ReactNode; label: string; value: ReactNode; detail?: ReactNode; tone?: "neutral" | "good" | "warn" | "bad"; testId?: string;
 }) {
   const accent = { neutral: "text-muted", good: "text-green", warn: "text-[var(--state-restoring-fg)]", bad: "text-destructive" }[tone];
-  return <div className="grid min-w-0 content-start gap-1 rounded-card border border-line bg-surface p-4" data-testid={testId} data-tone={tone}>
-    <p className="flex items-center gap-2 text-sm font-semibold text-muted"><span className={accent}>{icon}</span>{label}</p>
-    <p className="text-2xl font-extrabold tabular-nums">{value}</p>
-    {detail ? <div className="text-sm text-muted">{detail}</div> : null}
+  return <div className="grid min-w-0 content-start gap-1 rounded-card border border-line bg-surface p-3 sm:p-4" data-testid={testId} data-tone={tone}>
+    <p className="flex items-center gap-2 text-xs font-semibold text-muted sm:text-sm"><span className={accent}>{icon}</span>{label}</p>
+    <p className="text-xl font-extrabold tabular-nums sm:text-2xl">{value}</p>
+    {detail ? <div className="text-xs text-muted sm:text-sm">{detail}</div> : null}
   </div>;
 }
 
@@ -136,10 +143,10 @@ export function OverviewPage({ vaults, overview }: { vaults: VaultListItem[]; ov
   const problems = overview?.open_problem_count;
   // The tile takes its tone from the protected share, never green at 0 of N (#658).
   const protectedTone = !loaded || totals.files === 0 ? "neutral" : totals.protected >= totals.files ? "good" : "warn";
-  const columns: { key: SortKey; label: string; numeric?: boolean }[] = [
+  const columns: { key: SortKey; label: string; numeric?: boolean; nowrap?: boolean }[] = [
     { key: "name", label: t("overview.col_vault") }, { key: "state", label: t("overview.col_state") },
-    { key: "protected", label: t("overview.col_files"), numeric: true }, { key: "local", label: t("overview.col_local"), numeric: true },
-    { key: "cloud", label: t("overview.col_cloud"), numeric: true }, { key: "cost", label: t("overview.col_cost"), numeric: true },
+    { key: "protected", label: t("overview.col_files"), numeric: true }, { key: "local", label: t("overview.col_local"), numeric: true, nowrap: true },
+    { key: "cloud", label: t("overview.col_cloud"), numeric: true, nowrap: true }, { key: "cost", label: t("overview.col_cost"), numeric: true, nowrap: true },
     { key: "problems", label: t("overview.col_problems"), numeric: true },
   ];
   // The pause action lives on the Vault page (#647); here only its badge.
@@ -150,7 +157,7 @@ export function OverviewPage({ vaults, overview }: { vaults: VaultListItem[]; ov
     if (key === "state") return <div className="grid justify-items-start gap-2"><VaultStateBadge state={row.state} manual={row.manual} t={t} />{paused(row)}</div>;
     if (!row.loaded && key !== "cost" && key !== "problems") return <span className="text-muted">—</span>;
     if (key === "protected") return <span className="grid justify-items-end gap-1">
-      <span>{number.format(row.protected)} / {number.format(row.files)}</span>
+      <span className="whitespace-nowrap">{number.format(row.protected)} / {number.format(row.files)}</span>
       {row.awaiting > 0 && <span className="text-xs text-muted" data-testid="overview-awaiting">{t("overview.row_awaiting", { count: number.format(row.awaiting) })}</span>}
       {row.files > 0 && <ProtectionBar protectedCount={row.protected} awaiting={row.awaiting} total={row.files} className="w-24" />}
     </span>;
@@ -170,7 +177,7 @@ export function OverviewPage({ vaults, overview }: { vaults: VaultListItem[]; ov
       <h2 className="text-lg font-bold">{t("overview.no_vaults_title")}</h2><p className="text-muted">{t("overview.no_vaults_body")}</p>
       <a href="/vaults/new" className={buttonVariants({ variant: "primary", className: "no-underline" })}><Plus aria-hidden="true" />{t("nav.new_vault")}</a>
     </section> : <>
-      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label={t("overview.summary")}>
+      <section className="grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-4" aria-label={t("overview.summary")}>
         <Tile testId="tile-protected" icon={<ShieldCheck className="size-4" />} tone={protectedTone} label={t("overview.tile_protected")}
           value={loaded ? number.format(totals.protected) : "—"} detail={loaded ? <>{t("overview.tile_protected_of", { total: number.format(totals.files) })}
             {totals.awaiting > 0 && <span className="block" data-testid="tile-protected-awaiting">{t("overview.tile_protected_awaiting", { count: totals.awaiting })}</span>}
@@ -181,7 +188,7 @@ export function OverviewPage({ vaults, overview }: { vaults: VaultListItem[]; ov
         <Tile testId="tile-problems" icon={<CircleAlert className="size-4" />} tone={problems ? "bad" : "neutral"} label={t("overview.tile_problems")}
           value={problems === undefined ? "—" : number.format(problems)}
           detail={problems ? <a href="/problems" className="font-semibold text-ink underline">{t("overview.tile_problems_link")}</a> : t("overview.tile_problems_none")} />
-        <Tile testId="tile-cost" icon={<Euro className="size-4" />} label={t("overview.tile_cost", { month: overview?.month ?? "—" })}
+        <Tile testId="tile-cost" icon={<Euro className="size-4" />} label={t("overview.tile_cost", { month: overview?.month?.replace("-", NON_BREAKING_HYPHEN) ?? "—" })}
           value={overview ? money(overview.monthly_estimate) : "—"}
           detail={<>{overview ? <span title={t("essential.estimate_caveat")}>{overview.previous_month_delta === null ? t("essential.no_comparison")
             : t("essential.month_delta", { cost: money(overview.previous_month_delta, true) })}</span> : null}
@@ -190,22 +197,24 @@ export function OverviewPage({ vaults, overview }: { vaults: VaultListItem[]; ov
 
       <section className="grid min-w-0 gap-2" aria-labelledby="overview-vaults">
         <h2 id="overview-vaults" className="text-lg font-bold">{t("nav.vaults")}</h2>
-        <div className="hidden overflow-hidden rounded-card border border-line bg-surface md:block">
+        {/* Table or cards by the width left to the page, not by the screen. */}
+        <div className="@container min-w-0">
+        <div className="hidden overflow-x-auto rounded-card border border-line bg-surface @min-[43rem]:block">
           <table className="w-full text-sm" data-testid="overview-table">
-            <thead className="border-b border-line bg-canvas/60 text-left text-xs text-muted uppercase"><tr>{columns.map((column) => {
+            <thead className="border-b border-line bg-canvas/60 text-left text-[11px] text-muted uppercase @min-[54rem]:text-xs"><tr>{columns.map((column) => {
               const active = sort.key === column.key;
-              return <th key={column.key} scope="col" aria-sort={active ? (sort.ascending ? "ascending" : "descending") : "none"} className={cn("px-3 py-2 font-bold", column.numeric && "text-right")}>
-                <button type="button" className={cn("inline-flex min-h-9 items-center gap-1 uppercase", column.numeric && "flex-row-reverse")} aria-label={t("overview.sort_by", { column: column.label })}
+              return <th key={column.key} scope="col" aria-sort={active ? (sort.ascending ? "ascending" : "descending") : "none"} className={cn(cellPadding, "py-2 font-bold @min-[54rem]:whitespace-nowrap", column.numeric && "text-right")}>
+                <button type="button" className={cn("inline-flex min-h-9 items-center gap-1 text-left uppercase", column.numeric && "flex-row-reverse text-right")} aria-label={t("overview.sort_by", { column: column.label })}
                   onClick={() => setSort({ key: column.key, ascending: active ? !sort.ascending : true })}>
                   {column.label}{active ? (sort.ascending ? <ArrowUp className="size-3" aria-hidden="true" /> : <ArrowDown className="size-3" aria-hidden="true" />) : null}
                 </button></th>;
             })}</tr></thead>
             <tbody>{sorted.map((row) => <tr key={row.id} className="border-t border-line first:border-t-0 hover:bg-green-soft/40" data-testid="overview-row">
-              {columns.map((column) => <td key={column.key} className={cn("px-3 py-2.5", column.numeric && "text-right tabular-nums")}>{cell(row, column.key)}</td>)}
+              {columns.map((column) => <td key={column.key} className={cn(cellPadding, "py-2.5", column.numeric && "text-right tabular-nums", column.nowrap && "whitespace-nowrap")}>{cell(row, column.key)}</td>)}
             </tr>)}</tbody>
           </table>
         </div>
-        <ul className="grid gap-2 md:hidden" data-testid="overview-cards">{sorted.map((row) => <li key={row.id}>
+        <ul className="grid gap-2 @min-[43rem]:hidden" data-testid="overview-cards">{sorted.map((row) => <li key={row.id}>
           <a href={vaultFilesUrl(row.id)} className="grid min-w-0 gap-2 rounded-card border border-line bg-surface p-3 text-ink no-underline">
             <span className="flex min-w-0 items-start justify-between gap-2"><span className="min-w-0 font-bold break-words">{row.name}</span><span className="grid justify-items-end gap-1"><VaultStateBadge state={row.state} manual={row.manual} t={t} />{paused(row)}</span></span>
             <span className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
@@ -216,6 +225,7 @@ export function OverviewPage({ vaults, overview }: { vaults: VaultListItem[]; ov
               {row.problems ? <><span className="text-muted">{t("overview.col_problems")}</span><span className="justify-self-end">{cell(row, "problems")}</span></> : null}
             </span>
           </a></li>)}</ul>
+        </div>
         <p className="text-xs text-muted">{t("essential.estimate_caveat")}</p>
       </section>
     </>}
