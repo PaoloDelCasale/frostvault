@@ -31,6 +31,8 @@ function purgeScopeLabel(items: { path: string; type?: string }[], t: Translate)
   if (items.length <= 3) return items.map(name).join(", ");
   return t("ui.cloud_purge_scope_items", { count: items.length });
 }
+/** The «Modified» column needs the room of the full table; see `modifiedUnderName`. */
+const MODIFIED_COLUMN = "hidden @min-[60rem]:table-cell";
 const parentOf = (path: string) => path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
 
 function FolderStates({ item, t }: { item: ArchiveListItem; t: Translate }) {
@@ -212,6 +214,7 @@ export function FileBrowser({ t, vaultId, vaultName, capabilities, problemCount 
     : <Badge size="sm" {...itemStateBadge(item, t)} />;
   const size = (item: ArchiveListItem) => formatBytes(item.type === "directory" ? item.total_size : Number((item.local_exists ? item.local_size : item.cloud_size) ?? 0));
   const modified = (item: ArchiveListItem) => formatDateTime(item.modified_at);
+  const modifiedUnderName = (at: ArchiveListItem["modified_at"]) => at ? <span className="block pb-1 pl-6 text-xs text-muted @min-[60rem]:hidden" data-testid="modified-under-name">{formatDateTime(at)}</span> : null;
   function toggle(target: Target) { setSelected((current) => current.some((row) => row.vaultId === target.vaultId && row.item.path === target.item.path) ? current.filter((row) => row.vaultId !== target.vaultId || row.item.path !== target.item.path) : [...current, target]); }
   const checked = (target: Target) => selected.some((row) => row.vaultId === target.vaultId && row.item.path === target.item.path);
   const allChecked = rows.length > 0 && rows.every(checked);
@@ -301,41 +304,44 @@ export function FileBrowser({ t, vaultId, vaultName, capabilities, problemCount 
       </div>
       <Button variant="ghost" className="shrink-0" aria-label={t("ui.close")} onClick={() => setFreeOutcome(null)}><X aria-hidden="true" /></Button>
     </div>}
-    <div className="hidden min-w-0 overflow-hidden rounded-card border border-line bg-surface md:block">
+    {/* Table or cards by the width left to the page, not by the screen. Below
+        60rem the table has no «Modified» column: the date is under the name. */}
+    <div className="@container min-w-0">
+    <div className="hidden min-w-0 overflow-hidden rounded-card border border-line bg-surface @min-[40rem]:block">
       <table className="w-full table-fixed text-sm" data-testid="file-list-table">
         <thead className="bg-canvas/60 text-left text-xs font-semibold text-muted uppercase"><tr>
           <th className="w-12 px-3 py-2"><input className="size-5 accent-[var(--green)]" type="checkbox" aria-label={t("files.select_page")} checked={allChecked} disabled={!rows.length} onChange={() => setSelected(allChecked ? [] : rows)} /></th>
           <th className="px-2 py-2">{t("essential.name")}</th><th className="w-[34%] px-2 py-2">{t("essential.protection")}</th>
-          <th className="w-28 px-2 py-2 text-right">{t("essential.size")}</th><th className="w-44 px-2 py-2">{t("essential.modified")}</th>
+          <th className="w-28 px-2 py-2 text-right">{t("essential.size")}</th><th className={cn("w-44 px-2 py-2", MODIFIED_COLUMN)}>{t("essential.modified")}</th>
           {!global && <th className="w-14 px-2 py-2"><span className="sr-only">{t("exclusions.actions_column")}</span></th>}
         </tr></thead>
         <tbody>{rows.map((target) => <tr key={`${target.vaultId}:${target.item.path}`} data-highlighted={highlighted(target) || undefined}
           className={cn("border-t border-line", highlighted(target) ? "bg-green-soft" : checked(target) ? "bg-green-soft/50" : "hover:bg-canvas/60")}>
           <td className="px-3">{checkbox(target)}</td>
-          <td className="min-w-0 px-2 py-1">{name(target)}</td>
+          <td className="min-w-0 px-2 py-1">{name(target)}{modifiedUnderName(target.item.modified_at)}</td>
           <td className="px-2 py-2">{protection(target.item)}</td>
           <td className="px-2 py-2 text-right tabular-nums">{size(target.item)}</td>
-          <td className="px-2 py-2 text-muted">{modified(target.item)}</td>
+          <td className={cn("px-2 py-2 text-muted", MODIFIED_COLUMN)}>{modified(target.item)}</td>
           {!global && <td className="px-2">{menu(exclusionTarget(target.item))}</td>}
         </tr>)}
         {uncatalogued.map((folder) => <tr key={`excluded:${folder.path}`} className="border-t border-line" data-excluded-folder={folder.path}>
           <td className="px-3" />
           <td className="min-w-0 px-2 py-1">{diskName(folder.name, folder.path, true)}</td>
           <td className="px-2 py-2">{excludedChip(folder.rule)}</td>
-          <td className="px-2 py-2 text-right text-muted">—</td><td className="px-2 py-2 text-muted">—</td>
+          <td className="px-2 py-2 text-right text-muted">—</td><td className={cn("px-2 py-2 text-muted", MODIFIED_COLUMN)}>—</td>
           <td className="px-2">{menu(folderTarget(folder))}</td>
         </tr>)}
         {diskEntries.map((entry) => <tr key={`disk:${entry.path}`} className="border-t border-line" data-disk-entry={entry.path}>
           <td className="px-3" />
-          <td className="min-w-0 px-2 py-1">{diskName(entry.name, entry.path, entry.type === "directory")}</td>
+          <td className="min-w-0 px-2 py-1">{diskName(entry.name, entry.path, entry.type === "directory")}{modifiedUnderName(entry.modified_at)}</td>
           <td className="px-2 py-2">{diskLabel}</td>
           <td className="px-2 py-2 text-right tabular-nums">{entry.type === "file" ? formatBytes(entry.size) : "—"}</td>
-          <td className="px-2 py-2 text-muted">{formatDateTime(entry.modified_at)}</td>
+          <td className={cn("px-2 py-2 text-muted", MODIFIED_COLUMN)}>{formatDateTime(entry.modified_at)}</td>
           <td className="px-2">{menu(entryTarget(entry))}</td>
         </tr>)}</tbody>
       </table>
     </div>
-    <ul className="grid min-w-0 gap-2 md:hidden" data-testid="file-list-cards">{rows.map((target) => <li key={`${target.vaultId}:${target.item.path}`} data-highlighted={highlighted(target) || undefined}
+    <ul className="grid min-w-0 gap-2 @min-[40rem]:hidden" data-testid="file-list-cards">{rows.map((target) => <li key={`${target.vaultId}:${target.item.path}`} data-highlighted={highlighted(target) || undefined}
       className={cn("flex min-w-0 items-start gap-3 rounded-card border border-line p-3", highlighted(target) || checked(target) ? "bg-green-soft" : "bg-surface")}>
       <span className="flex min-h-11 items-center">{checkbox(target)}</span>
       <div className="grid min-w-0 flex-1 gap-1">
@@ -354,6 +360,7 @@ export function FileBrowser({ t, vaultId, vaultName, capabilities, problemCount 
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm">{diskLabel}{entry.type === "file" && <span className="tabular-nums text-muted">{formatBytes(entry.size)}</span>}</div></div>
       {menu(entryTarget(entry))}
     </li>)}</ul>
+    </div>
     {query.data?.items.length === 0 && query.data.aggregate_status !== "loading" && !uncatalogued.length && !excludedBy && <p className="rounded-card border border-dashed border-line p-6 text-center text-muted" data-testid="file-list-empty" data-empty={searching ? "search" : keptKey ? "kept_key" : state ? "filter" : "folder"}>{t(searching ? "ui.empty_no_matches" : keptKey ? "files.kept_key_empty" : state ? "ui.empty_filter" : "ui.empty_folder")}</p>}
     {total > 0 && <nav aria-label={t("files.pages")} className="flex flex-wrap items-center justify-between gap-2">
       <p data-testid="page-label" className="text-sm text-muted tabular-nums">{t("files.range", { from: formatNumber(from), to: formatNumber(to), total: formatNumber(total) })}</p>

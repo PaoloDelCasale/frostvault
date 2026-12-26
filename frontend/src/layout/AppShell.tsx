@@ -14,7 +14,8 @@ import type { ShellCapabilities, ShellNavHandlers, ShellSection } from "./types"
 
 /**
  * Header: brand, Vault switcher, upload activity, notifications, account.
- * Sidebar (drawer on phones): fixed destinations only.
+ * Sidebar: fixed destinations only. A drawer on phones, an icon rail on
+ * tablets and unfolded foldables (md to lg), full width from lg.
  */
 export function AppShell({ capabilities, handlers, t, queryClient: provided, children, problemCounts = {}, openProblems, section, activity, banner }: {
   capabilities: ShellCapabilities; handlers?: ShellNavHandlers; t?: ShellTranslator;
@@ -27,7 +28,7 @@ export function AppShell({ capabilities, handlers, t, queryClient: provided, chi
   // sidebar keeps no Vault section there, like the switcher (#677).
   const current = capabilities.allVaults ? undefined : capabilities.vaults.find((vault) => vault.id === capabilities.currentVaultId);
   const navigateTo = (url: string) => { setDrawer(false); if (handlers?.onNavigate) handlers.onNavigate(url); else window.location.assign(url); };
-  const nav = (onNavigate?: () => void) => <ShellNavItems section={section} currentVault={current} openProblems={openProblems} t={t} onNavigate={onNavigate} />;
+  const nav = (onNavigate?: () => void, rail = false) => <ShellNavItems rail={rail} section={section} currentVault={current} openProblems={openProblems} t={t} onNavigate={onNavigate} />;
   return <div className="min-h-svh bg-canvas text-ink">
     <a href="#main-content" className="skip-link" onClick={(event) => { event.preventDefault(); document.getElementById("main-content")?.focus(); }}>{shellLabel(t, "ui.skip_to_main", "Skip to main content")}</a>
     <header className="sticky top-0 z-40 border-b border-line bg-surface/95 px-3 py-2 backdrop-blur supports-[backdrop-filter]:bg-surface/85">
@@ -46,11 +47,11 @@ export function AppShell({ capabilities, handlers, t, queryClient: provided, chi
         </div>
       </div>
     </header>
-    <div className="mx-auto grid max-w-[1600px] md:grid-cols-[232px_minmax(0,1fr)]">
+    <div className="mx-auto grid max-w-[1600px] md:grid-cols-[84px_minmax(0,1fr)] lg:grid-cols-[232px_minmax(0,1fr)]">
       <aside className="hidden min-w-0 border-r border-line md:block">
-        <nav className="sticky top-[61px] p-3" aria-label={shellLabel(t, "ui.vault_navigation", "Main navigation")}>{nav()}</nav>
+        <nav className="sticky top-[61px] max-h-[calc(100svh-61px)] overflow-y-auto p-1.5 lg:p-3" data-testid="sidebar" aria-label={shellLabel(t, "ui.vault_navigation", "Main navigation")}>{nav(undefined, true)}</nav>
       </aside>
-      <main id="main-content" tabIndex={-1} className="min-w-0 px-3 py-4 outline-none md:px-8 md:py-6">{banner}{children}</main>
+      <main id="main-content" tabIndex={-1} className="min-w-0 px-3 py-4 outline-none md:px-5 md:py-6 lg:px-8">{banner}{children}</main>
     </div>
     <Dialog open={drawer} onOpenChange={setDrawer} title={shellLabel(t, "ui.navigation", "Navigation")} description={undefined} closeLabel={shellLabel(t, "ui.close_navigation", "Close navigation")}>
       <nav aria-label={shellLabel(t, "ui.vault_navigation", "Main navigation")}>{nav(() => setDrawer(false))}</nav>

@@ -46,6 +46,12 @@ Open the Vite URL (default `http://127.0.0.1:5173`). To exercise the production
 serving path without Docker: `cd frontend && npm run build`, then start uvicorn
 and open `http://127.0.0.1:8080`.
 
+Layout follows two rules. The shell follows the screen: ☰ drawer below 768px,
+icon rail up to 1023px, full sidebar from 1024px. A list switches between table
+and cards on the width left to it (`@container` with `@min-[…]`), never on the
+screen, because the sidebar takes a different share at each size.
+`e2e/tests/07-responsive-layout.spec.ts` rejects split words and clipped content.
+
 Open a draft PR early and use its CI for complete Python, PostgreSQL/migration,
 S3, Playwright, frontend and image verification (#410). Locally run only targeted
 modules, for example:
