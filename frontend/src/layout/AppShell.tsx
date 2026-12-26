@@ -49,9 +49,9 @@ export function AppShell({ capabilities, handlers, t, queryClient: provided, chi
     </header>
     <div className="mx-auto grid max-w-[1600px] md:grid-cols-[84px_minmax(0,1fr)] lg:grid-cols-[232px_minmax(0,1fr)]">
       <aside className="hidden min-w-0 border-r border-line md:block">
-        <nav className="sticky top-[61px] max-h-[calc(100svh-61px)] overflow-y-auto p-1.5 lg:p-3" data-testid="sidebar" aria-label={shellLabel(t, "ui.vault_navigation", "Main navigation")}>{nav(undefined, true)}</nav>
+        <nav className="sticky top-[61px] max-h-[calc(100svh-61px)] overflow-y-auto p-1 lg:p-3" data-testid="sidebar" aria-label={shellLabel(t, "ui.vault_navigation", "Main navigation")}>{nav(undefined, true)}</nav>
       </aside>
-      <main id="main-content" tabIndex={-1} className="min-w-0 px-3 py-4 outline-none md:px-5 md:py-6 lg:px-8">{banner}{children}</main>
+      <main id="main-content" tabIndex={-1} className="min-w-0 px-3 py-4 outline-none md:px-4 md:py-6 lg:px-8">{banner}{children}</main>
     </div>
     <Dialog open={drawer} onOpenChange={setDrawer} title={shellLabel(t, "ui.navigation", "Navigation")} description={undefined} closeLabel={shellLabel(t, "ui.close_navigation", "Close navigation")}>
       <nav aria-label={shellLabel(t, "ui.vault_navigation", "Main navigation")}>{nav(() => setDrawer(false))}</nav>

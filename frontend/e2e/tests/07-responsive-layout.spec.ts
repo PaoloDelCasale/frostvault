@@ -37,7 +37,8 @@ function layoutDefects(page: Page) {
 }
 
 // A foldable closed (413) and unfolded (815 upright, 899 on its side), then the
-// narrowest screen with the full sidebar.
+// narrowest screen with the full sidebar. CI renders with DejaVu Sans, wider
+// than phone fonts: what fits here fits there.
 for (const { width, nav, vaults, files } of [
   { width: 375, nav: "drawer", vaults: "cards", files: "cards" },
   { width: 413, nav: "drawer", vaults: "cards", files: "cards" },

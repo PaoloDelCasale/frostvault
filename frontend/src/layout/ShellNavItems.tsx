@@ -13,7 +13,7 @@ function NavLink({ href, icon: Icon, label, active, onNavigate, badge, nested, a
 }) {
   return <a href={href} aria-label={ariaLabel} aria-current={active ? "page" : undefined} onClick={() => onNavigate?.()}
     className={cn("flex min-h-11 min-w-0 items-center gap-3 rounded-lg px-3 text-sm font-semibold text-ink no-underline hover:bg-green-soft",
-      nested && "pl-5", rail && "max-lg:relative max-lg:min-h-14 max-lg:flex-col max-lg:justify-center max-lg:gap-1 max-lg:px-0 max-lg:text-[11px]",
+      nested && "pl-5", rail && "max-lg:relative max-lg:min-h-14 max-lg:flex-col max-lg:justify-center max-lg:gap-1 max-lg:px-0 max-lg:text-[11px] max-lg:font-medium",
       active && "bg-green-soft text-[var(--state-both-fg)]")}>
     <Icon className={cn("size-4 shrink-0", rail && "max-lg:size-5", active ? "text-green" : "text-muted")} aria-hidden={true} />
     <span className={cn("min-w-0 flex-1 truncate", rail && "max-lg:w-full max-lg:flex-none max-lg:text-center")}>{label}</span>{badge}

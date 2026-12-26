@@ -21,8 +21,11 @@ import { vaultFilesUrl } from "@/router";
 const STATS_REFRESH_MS = 60_000;
 /** Keeps «2026-12» on one line in a narrow tile. */
 const NON_BREAKING_HYPHEN = "\u2011";
-/** Tighter columns until the table has room for all seven at ease. */
-const cellPadding = "px-2 first:pl-3 last:pr-3 @min-[50rem]:px-3";
+/**
+ * Tighter columns until the table has room for all seven at ease. System fonts
+ * differ in width: the widest common one (DejaVu Sans) must still fit.
+ */
+const cellPadding = "px-1.5 first:pl-3 last:pr-3 @min-[54rem]:px-3";
 type SortKey = "name" | "state" | "protected" | "local" | "cloud" | "cost" | "problems";
 /** Worst first, so an ascending sort puts the Vaults that need attention on top. */
 const STATE_RANK: Record<string, number> = { problem: 1, unconfirmed: 2, pending: 3, stopped: 4, cloud_only: 5, protected: 6, unsupported: 7, excluded: 8, empty: 9, unknown: 10 };
@@ -196,12 +199,12 @@ export function OverviewPage({ vaults, overview }: { vaults: VaultListItem[]; ov
         <h2 id="overview-vaults" className="text-lg font-bold">{t("nav.vaults")}</h2>
         {/* Table or cards by the width left to the page, not by the screen. */}
         <div className="@container min-w-0">
-        <div className="hidden overflow-x-auto rounded-card border border-line bg-surface @min-[42.5rem]:block">
+        <div className="hidden overflow-x-auto rounded-card border border-line bg-surface @min-[43rem]:block">
           <table className="w-full text-sm" data-testid="overview-table">
-            <thead className="border-b border-line bg-canvas/60 text-left text-xs text-muted uppercase"><tr>{columns.map((column) => {
+            <thead className="border-b border-line bg-canvas/60 text-left text-[11px] text-muted uppercase @min-[54rem]:text-xs"><tr>{columns.map((column) => {
               const active = sort.key === column.key;
-              return <th key={column.key} scope="col" aria-sort={active ? (sort.ascending ? "ascending" : "descending") : "none"} className={cn(cellPadding, "py-2 font-bold whitespace-nowrap", column.numeric && "text-right")}>
-                <button type="button" className={cn("inline-flex min-h-9 items-center gap-1 uppercase", column.numeric && "flex-row-reverse")} aria-label={t("overview.sort_by", { column: column.label })}
+              return <th key={column.key} scope="col" aria-sort={active ? (sort.ascending ? "ascending" : "descending") : "none"} className={cn(cellPadding, "py-2 font-bold @min-[54rem]:whitespace-nowrap", column.numeric && "text-right")}>
+                <button type="button" className={cn("inline-flex min-h-9 items-center gap-1 text-left uppercase", column.numeric && "flex-row-reverse text-right")} aria-label={t("overview.sort_by", { column: column.label })}
                   onClick={() => setSort({ key: column.key, ascending: active ? !sort.ascending : true })}>
                   {column.label}{active ? (sort.ascending ? <ArrowUp className="size-3" aria-hidden="true" /> : <ArrowDown className="size-3" aria-hidden="true" />) : null}
                 </button></th>;
@@ -211,7 +214,7 @@ export function OverviewPage({ vaults, overview }: { vaults: VaultListItem[]; ov
             </tr>)}</tbody>
           </table>
         </div>
-        <ul className="grid gap-2 @min-[42.5rem]:hidden" data-testid="overview-cards">{sorted.map((row) => <li key={row.id}>
+        <ul className="grid gap-2 @min-[43rem]:hidden" data-testid="overview-cards">{sorted.map((row) => <li key={row.id}>
           <a href={vaultFilesUrl(row.id)} className="grid min-w-0 gap-2 rounded-card border border-line bg-surface p-3 text-ink no-underline">
             <span className="flex min-w-0 items-start justify-between gap-2"><span className="min-w-0 font-bold break-words">{row.name}</span><span className="grid justify-items-end gap-1"><VaultStateBadge state={row.state} manual={row.manual} t={t} />{paused(row)}</span></span>
             <span className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
