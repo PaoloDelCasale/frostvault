@@ -45,7 +45,7 @@ test.describe("essential Owner flows (#365 D1–D17)", () => {
     const recovery = page.getByRole("dialog", { name: /^recover$/i });
     await expect(recovery.getByRole("combobox")).toHaveValue("Bulk");
     await expect(recovery).toContainText(/returns to: secondary archive/i);
-    await expect(recovery).toContainText(/automatic release is off/i);
+    await expect(recovery).toContainText(/stays on the server until you free it/i);
     await recovery.getByRole("combobox").selectOption("Standard");
     await expect(recovery.getByRole("combobox")).toHaveValue("Standard");
     const request = page.waitForRequest((req) => req.method() === "POST" && new URL(req.url()).pathname.endsWith("/recover"));
