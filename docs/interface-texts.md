@@ -28,6 +28,11 @@ to do. Everything else is a detail, one tap away.
 8. **Never hide a consequence.** Permanent loss, a cost, or a wait stays visible
    and comes before the button, however short the text is.
 
+`tests.test_i18n.TextLengthTests` checks rules 1 and 2 in both languages. A line
+break starts a new paragraph, and a key ending in `.details` is a detail. A text
+that cannot be shorter goes in `LONG_TEXT_EXCEPTIONS` (`tests/i18n_checks.py`)
+with its reason.
+
 ## Patterns
 
 **Error or Problem**: what happened, then what to do. The email carries the

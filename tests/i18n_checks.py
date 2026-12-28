@@ -5,6 +5,9 @@ here the keys every supported locale must define.
 """
 from __future__ import annotations
 
+import re
+from typing import Mapping
+
 from app import i18n
 from app.i18n import DEFAULT_LOCALE, SUPPORTED_LOCALES, has_message
 
@@ -86,6 +89,30 @@ CRITICAL_KEYS: frozenset[str] = frozenset(
         "api.locale_updated",
     }
 )
+
+
+# The Owner reads a visible text at a glance and opens the details when needed
+# (docs/interface-texts.md). Both limits are words in one paragraph.
+VISIBLE_WORDS = 25
+DETAILS_WORDS = 45
+
+# Texts allowed over their limit: the key, without `_one`/`_other`, and why it
+# cannot be shorter. Prefer splitting off `<key>.details` to adding an entry.
+LONG_TEXT_EXCEPTIONS: dict[str, str] = {}
+
+_PLURAL = re.compile(r"_(one|other)$")
+
+
+def long_texts(catalog: Mapping[str, str]) -> dict[str, int]:
+    """Texts over their limit, plural forms under one key, with their words."""
+    found: dict[str, int] = {}
+    for key, text in catalog.items():
+        name = _PLURAL.sub("", key)
+        limit = DETAILS_WORDS if name.endswith(".details") else VISIBLE_WORDS
+        words = max((len(part.split()) for part in text.split("\n")), default=0)
+        if words > limit:
+            found[name] = max(words, found.get(name, 0))
+    return found
 
 
 def catalog_keys(locale: str | None = None) -> frozenset[str]:
