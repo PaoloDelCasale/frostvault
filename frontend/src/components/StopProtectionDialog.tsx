@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { apiQueryKeys, readOnMount, vaultApi, type StopProtectionStatus } from "@/api";
 import { Dialog } from "@/components/Dialog";
 import { FormField, FormInput } from "@/components/FormField";
+import { MoreDetails } from "@/components/MoreDetails";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import { formatDateTime } from "@/lib/format";
@@ -80,8 +81,7 @@ export function StopProtectionDialog({ open, onOpenChange, vaultId, vaultName, o
     setBusy(true);
     setError("");
     try {
-      setOperation(await vaultApi(vaultId).stop({ cloud_disposition: "keep", confirmation: vaultName,
-        reason: t("stop_protection.keep_remaining") }));
+      setOperation(await vaultApi(vaultId).stop({ cloud_disposition: "keep", confirmation: vaultName }));
       changed.current = true;
     } catch (failure) {
       setError(errorMessage(failure, t));
@@ -110,6 +110,7 @@ export function StopProtectionDialog({ open, onOpenChange, vaultId, vaultName, o
         <p>{t(operation.root_released ? "stop_protection.stopped" : "stop_protection.pending")}</p>
         {operation.pending_until ? <p>{t("stop_protection.deadline", { date: formatDateTime(operation.pending_until) })}</p> : null}
         <p className="text-sm text-muted">{t("stop_protection.cloud_retained_help")}</p>
+        <MoreDetails label={t("ui.more_details")}>{t("stop_protection.cloud_retained_help.details")}</MoreDetails>
         {failed && !operation.root_released ? <>
           <p role="alert">{t("stop_protection.failed_help")}</p>
           <Button variant="secondary" disabled={busy} onClick={() => void keepRemaining()}>
@@ -140,10 +141,13 @@ export function StopProtectionDialog({ open, onOpenChange, vaultId, vaultName, o
         <FormField label={t("stop_protection.confirmation", { vault: vaultName })} htmlFor="stop-confirmation">
           <FormInput id="stop-confirmation" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} required />
         </FormField>
-        <FormField label={t("stop_protection.reason")} htmlFor="stop-reason">
-          <FormInput id="stop-reason" value={reason} onChange={(event) => setReason(event.target.value)} maxLength={500} required />
-        </FormField>
-        <Button variant="danger" type="submit" disabled={busy || !operation || confirmation !== vaultName || !reason.trim()}>
+        <MoreDetails label={t("ui.more_details")} testId="stop-details">
+          {choice === "delete" ? <p>{t("stop_protection.delete_help.details")}</p> : null}
+          <FormField label={t("stop_protection.reason")} htmlFor="stop-reason">
+            <FormInput id="stop-reason" value={reason} onChange={(event) => setReason(event.target.value)} maxLength={500} />
+          </FormField>
+        </MoreDetails>
+        <Button variant="danger" type="submit" disabled={busy || !operation || confirmation !== vaultName}>
           {t("stop_protection.title")}
         </Button>
       </form>}

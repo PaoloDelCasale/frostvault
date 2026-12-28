@@ -100,7 +100,7 @@ describe("Delete from cloud on a selection (#723)", () => {
     expect(posts.at(-1)!.body).toEqual({ listing: { directory: "library", q: "", state: "cloud_only" }, duplicates_only: true });
 
     fail409();
-    await user.type(screen.getByTestId("cloud-purge-reason"), "cleanup");
+    // No reason: it is optional (#905).
     await user.type(screen.getByTestId("cloud-purge-confirmation"), "Immich");
     await user.click(screen.getByTestId("cloud-purge-submit"));
     // A changed selection shows why and loads a new preview to confirm.
@@ -171,8 +171,8 @@ describe("«Delete from cloud?» summary in Italian and English (#725)", () => {
 
   // #893: files left only in the cloud by «Free local space» are named apart.
   const released = [
-    { locale: "it", expected: "1 liberato da FrostVault con «Libera spazio locale»: hai scelto di tenerlo solo nel cloud" },
-    { locale: "en", expected: "2 freed by FrostVault with «Free local space»: you chose to keep them only in the cloud" },
+    { locale: "it", expected: "1 liberato con «Libera spazio locale»: questa è l’unica copia" },
+    { locale: "en", expected: "2 freed with «Free local space»: these are their only copies" },
   ];
   for (const { locale, expected } of released) {
     it(`counts the files freed by FrostVault apart in ${locale}`, () => {
@@ -196,10 +196,10 @@ describe("«Delete from cloud?» minimum storage duration line (#731)", () => {
   };
   afterEach(() => { document.documentElement.lang = ""; });
   const cases = [
-    { locale: "it", expected: ["1.900 file (5,8 GiB) sono in Deep Archive da meno di 180 giorni.", "Eliminarli adesso non fa risparmiare: AWS addebita comunque i giorni mancanti (~0,03 €).", "Il risparmio parte dal 15 mag 2027.", "stimata dal piano di archiviazione per 1.900 file", "Stima dai listini AWS, non dalla fattura."] },
-    { locale: "en", expected: ["1,900 files (5.8 GiB) have been in Deep Archive for less than 180 days.", "Deleting them now saves nothing: AWS still bills the remaining days (~€0.03).", "Savings start on May 15, 2027.", "Estimate from AWS list prices, not from your bill."] },
+    { locale: "it", expected: ["Eliminarli adesso non fa risparmiare: AWS addebita comunque ~0,03 €.", "Il risparmio parte dal 15 mag 2027."], details: ["1.900 file (5,8 GiB) sono in Deep Archive da meno di 180 giorni.", "stimata dal piano di archiviazione per 1.900 file", "Stima dai listini AWS, non dalla fattura."] },
+    { locale: "en", expected: ["Deleting them now saves nothing: AWS still bills ~€0.03.", "Savings start on May 15, 2027."], details: ["1,900 files (5.8 GiB) have been in Deep Archive for less than 180 days.", "Estimate from AWS list prices, not from your bill."] },
   ];
-  for (const { locale, expected } of cases) {
+  for (const { locale, expected, details } of cases) {
     it(`shows how many files are still within it, what they still bill and from when deleting saves, in ${locale}`, () => {
       document.documentElement.lang = locale;
       const messages = catalog(locale);
@@ -209,6 +209,10 @@ describe("«Delete from cloud?» minimum storage duration line (#731)", () => {
       // Currency amounts use a no-break space: compare plain spaces.
       const line = (screen.getByTestId("cloud-purge-minimum").textContent ?? "").replace(/[\u00a0\u202f]/g, " ");
       for (const fragment of expected) expect(line).toContain(fragment);
+      for (const fragment of details) {
+        expect(line).not.toContain(fragment);
+        expect(screen.getByTestId("cloud-purge-details")).toHaveTextContent(fragment);
+      }
     });
   }
 
@@ -221,7 +225,7 @@ describe("«Delete from cloud?» minimum storage duration line (#731)", () => {
       preview={preview({ minimum_storage: { ...minimum, remaining_cost: 0.004, savings_from: "2027-05-16T01:30:00+02:00" } })}
       t={tr} duplicatesOnly onDuplicatesOnlyChange={() => undefined} onConfirm={() => undefined} />);
     const line = (screen.getByTestId("cloud-purge-minimum").textContent ?? "").replace(/[\u00a0\u202f]/g, " ");
-    expect(line).toContain("AWS addebita comunque i giorni mancanti (< 0,01 €).");
+    expect(line).toContain("AWS addebita comunque < 0,01 €.");
     expect(line).not.toContain("~");
     expect(line).toContain("Il risparmio parte dal 15 mag 2027.");
   });
@@ -240,15 +244,15 @@ describe("«Delete from cloud?» Retention Lock line (#736)", () => {
   const lock = { days: 180, mode: "GOVERNANCE" as const, locked_count: 12, locked_bytes: 3 * 1024 ** 2,
     locked_from: "2027-03-01T10:00:00+00:00", locked_until: "2027-03-01T10:00:00+00:00" };
 
-  it("shows in Italian how many files stay locked and «eliminazione possibile dal …»", () => {
+  it("shows in Italian how many files stay locked and from when they are deleted", () => {
     document.documentElement.lang = "it";
     const messages = catalog("it");
     const tr = (key: string, params?: Record<string, string | number>) => translate(messages, key, params, "it");
     render(<CloudPurgeDialog open onOpenChange={() => undefined} path="upload/" vaultName="Immich" settings={null}
       preview={preview({ retention_lock: lock })} t={tr} duplicatesOnly onDuplicatesOnlyChange={() => undefined} onConfirm={() => undefined} />);
     const line = (screen.getByTestId("cloud-purge-retention-lock").textContent ?? "").replace(/[\u00a0\u202f]/g, " ");
-    expect(line).toContain("Retention Lock: 12 file (3,0 MiB) saranno ancora bloccati.");
-    expect(line).toContain("Eliminazione possibile dal 1 mar 2027");
+    expect(line).toContain("Blocco eliminazione: 12 file (3,0 MiB) saranno ancora bloccati.");
+    expect(line).toContain("FrostVault li elimina dal 1 mar 2027.");
   });
 
   it("shows nothing without locked files", () => {

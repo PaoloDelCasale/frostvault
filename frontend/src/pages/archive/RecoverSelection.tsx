@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiQueryKeys, readOnMount, vaultApi, type ArchiveListItem, type RecoverEstimateResponse } from "@/api";
 import { Dialog } from "@/components/Dialog";
+import { MoreDetails } from "@/components/MoreDetails";
 import { Button } from "@/components/ui/button";
 import { errorMessage } from "@/lib/errorMessage";
 import { formatEur } from "@/lib/format";
@@ -74,7 +75,8 @@ export function RecoverSelection({ targets, onClose, onDone, t }: { targets: Tar
       {previews && targets.length > 3 ? <details><summary className="min-h-11 w-fit cursor-pointer py-2 font-semibold">{t("essential.recover_items")}</summary><div className="grid gap-3">{rows}</div></details> : rows}
       {needsApproval && <p role="note" className="font-semibold" data-testid="recover-approval-notice">{t("essential.recover_approval_notice")}</p>}
       {cold && <p>{t("ui.recover_irreversible_note")}</p>}
-      <p className="text-sm text-muted">{t("essential.estimate_caveat")}</p><p>{t("essential.recover_notification")}</p>
+      <p className="text-sm text-muted">{t("essential.recover_notification")}</p>
+      {cold && <MoreDetails label={t("ui.more_details")}>{[t("essential.estimate_note"), t("essential.estimate_note.details")].join("\n")}</MoreDetails>}
       {error && <p role="alert">{error}</p>}
     </div>
   </Dialog>;

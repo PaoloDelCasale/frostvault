@@ -50,3 +50,9 @@ export function errorMessage(error: unknown, t: ErrorTranslate): string {
   if (typeof error === "string" && error) return error;
   return t("ui.error_unknown");
 }
+
+/** What helps to diagnose the failure (`<key>.details`), or nothing (docs/interface-texts.md). */
+export function errorDetails(error: unknown, t: ErrorTranslate): string {
+  if (!(error instanceof ApiError) || !error.messageKey) return "";
+  return lookup(t, `${error.messageKey}.details`, displayParams(error.messageParams, error.status));
+}

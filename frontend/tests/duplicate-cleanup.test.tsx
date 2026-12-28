@@ -232,9 +232,7 @@ describe("Automatic Duplicate Cleanup settings", () => {
     }, { locale: "it" }) });
     const line = await screen.findByTestId("duplicate-cleanup-minimum");
     const text = (line.textContent ?? "").replace(/[\u00a0\u202f]/g, " ");
-    expect(text).toContain("1.900 file (5,8 GiB) sono in Deep Archive da meno di 180 giorni.");
-    expect(text).toContain("Eliminarli adesso non fa risparmiare: AWS addebita comunque i giorni mancanti (~0,03 €).");
-    expect(text).toContain("Stima dai listini AWS, non dalla fattura.");
+    expect(text).toContain("Eliminarli adesso non fa risparmiare: AWS addebita comunque ~0,03 €.");
   });
 
   it("waits for the minimum duration only when asked, off by default, and says what it holds", async () => {

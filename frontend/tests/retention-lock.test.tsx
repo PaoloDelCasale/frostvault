@@ -24,7 +24,7 @@ describe("Retention Lock settings section", () => {
         retained: { count: 4, bytes: 2 * 1024 ** 2, deletable_from: "2027-01-10T00:00:00+00:00", deletable_until: "2027-02-20T00:00:00+00:00",
           failed_count: 0, failed_attempts: 0, last_error: null, last_attempt_at: null, next_attempt_at: null } }),
     }, { locale: "it" }) });
-    const section = (await screen.findByRole("heading", { name: "Retention Lock", level: 2 })).closest("section")!;
+    const section = (await screen.findByRole("heading", { name: "Blocco eliminazione", level: 2 })).closest("section")!;
     expect(section).toHaveAttribute("id", "retention-lock");
     expect(await within(section).findByTestId("retention-lock-mode")).toHaveTextContent("Modalità Governance, 180 giorni.");
     expect(within(section).getByText("Scelto alla creazione del Vault: non si può cambiare.")).toBeInTheDocument();

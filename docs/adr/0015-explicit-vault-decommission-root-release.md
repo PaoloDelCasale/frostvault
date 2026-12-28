@@ -59,3 +59,9 @@ before unlinking, and finalization walks the root again and refuses release if
 any data remains. A host write racing after that final walk is outside the
 container's locking boundary; operators must keep the source quiescent during
 this deliberately destructive workflow.
+
+## Amendment (#905, 2026-12-28)
+
+The reason is optional. The exact name, the preview and the reauthentication already prove the
+intent; a compulsory text was filled with noise. An empty reason is recorded as
+missing (NULL), never as invented text. The same holds for a Vault reconnect.

@@ -54,3 +54,9 @@ call. A host write after that check, or while a provider call is in flight, is
 outside its locking boundary; earlier completed batches cannot be undone. Keep
 sources quiescent around deliberate irreversible deletion. New provider versions
 not explicitly captured are never targeted, including after stale metadata restore.
+
+## Amendment (#905, 2026-12-28)
+
+The reason is optional. A deletion without one records NULL in
+`cloud_purge_requests.reason` and in the audit; the exact Vault name, the recent
+reauthentication and the seven-day delay are unchanged.

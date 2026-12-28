@@ -294,8 +294,6 @@ class VaultManagementErrors(ApiErrorCase):
                 patch("app.routes.vaults.s3_client"):
             self.check("POST", url, {"confirmation": "wrong", "reason": "r"},
                        422, problem("api.vault_deletion.confirmation"))
-            self.check("POST", url, {"confirmation": "Old", "reason": " "},
-                       409, problem("api.vault_deletion.reason"))
             # #829: the bucket of an older Vault is shared, and the refusal says so.
             self.check("POST", url, {"confirmation": "Old", "reason": "r", "delete_bucket": True},
                        409, problem("api.vault_deletion.shared_bucket"))
@@ -347,7 +345,7 @@ class VaultManagementErrors(ApiErrorCase):
         body = {"volume_alias": "disk", "relative_path": "docs", "reason": "moved"}
         for reason, status in (
             ("not_found", 404),
-            ("reason_required", 422),
+            ("reason_too_long", 422),
             ("invalid_path", 422),
             ("not_directory", 422),
             ("volume_unavailable", 409),

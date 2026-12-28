@@ -71,6 +71,7 @@ from .protection_states import (CURRENT_JOIN_SQL, PROTECTED_SQL, STATES, VISIBLE
                                 masked_state_sql, observation_is_unconfirmed)
 
 DELETION_DELAY_SECONDS = 7 * 24 * 60 * 60
+REASON_MAX_LENGTH = 500
 
 
 class ConfirmationRequired(CloudDeletionError):
@@ -667,9 +668,17 @@ def preview_selection(connection: Any, *, vault_id: int, paths: list[str],
     return _resolve(connection, vault, selection, duplicates_only=duplicates_only)[1]
 
 
+def owner_reason(reason: str | None) -> str | None:
+    """The reason of an operation, which is optional (#905); None when there is none."""
+    text = (reason or "").strip() or None
+    if text and len(text) > REASON_MAX_LENGTH:
+        raise CloudDeletionError("api.cloud_deletion.reason_too_long")
+    return text
+
+
 def schedule_cloud_purge(connection: Any, *, vault_id: int, paths: list[str],
                          is_directory: bool, actor: str, requested_at: str,
-                         confirmation: str, reason: str,
+                         confirmation: str, reason: str | None = None,
                          whole_vault: bool = False, origin: str = "manual",
                          directories: list[str] | None = None,
                          listing: ListingFilter | None = None,
@@ -687,8 +696,7 @@ def schedule_cloud_purge(connection: Any, *, vault_id: int, paths: list[str],
         raise CloudDeletionError("api.cloud_deletion.unsupported_origin")
     if confirmation != vault["name"]:
         raise ConfirmationRequired("api.confirmation_required")
-    if not (reason or "").strip() or len(reason) > 500:
-        raise CloudDeletionError("api.cloud_deletion.reason_required")
+    reason = owner_reason(reason)
     requested = _aware(requested_at)
     selection = _selection(paths=paths, is_directory=is_directory, whole_vault=whole_vault,
                            directories=directories, listing=listing)
@@ -708,7 +716,7 @@ def schedule_cloud_purge(connection: Any, *, vault_id: int, paths: list[str],
 
 def _record_consent(connection: Any, *, vault_id: int, files: list[dict[str, Any]],
                     preview: DeletionPreview, group_path: str, actor: str, requested: datetime,
-                    requested_at: str, reason: str, origin: str,
+                    requested_at: str, reason: str | None, origin: str,
                     mirror: bool = False) -> ScheduledDeletion:
     """One group, its request and one pending Job per file, then the audit record."""
     pending_until = (requested + timedelta(seconds=DELETION_DELAY_SECONDS)).isoformat()
@@ -720,7 +728,7 @@ def _record_consent(connection: Any, *, vault_id: int, files: list[dict[str, Any
         """INSERT INTO cloud_purge_requests(group_id, reason, stop_protection, automatic,
                                             mirror_cleanup)
            VALUES (%s, %s, %s, %s, %s)""",
-        (group_id, reason.strip(), origin == "stop-protection", origin == "automatic",
+        (group_id, reason, origin == "stop-protection", origin == "automatic",
          origin == "automatic" and mirror))
     rows = connection.execute(
         """INSERT INTO jobs(vault_id, file_id, archive_version_id, group_id, action, status,
@@ -736,7 +744,7 @@ def _record_consent(connection: Any, *, vault_id: int, files: list[dict[str, Any
     job_ids = sorted(int(r["id"]) for r in rows)
     record_audit_event(connection, event="cloud_deletion.requested", actor=actor,
                        vault_id=vault_id, outcome="requested", group_id=group_id,
-                       paths=sorted(f["path"] for f in files)[:100], reason=reason.strip(),
+                       paths=sorted(f["path"] for f in files)[:100], reason=reason,
                        pending_until=pending_until, preview=preview.as_dict(),
                        stop_protection=origin == "stop-protection",
                        automatic=origin == "automatic",
@@ -919,8 +927,7 @@ def schedule_automatic_duplicates(connection: Any, *, vault: dict[str, Any],
         raise CloudDeletionError("api.cloud_deletion.automatic_active_only")
     if not files:
         raise CloudDeletionError("api.cloud_deletion.none_selected")
-    if not (reason or "").strip() or len(reason) > 500:
-        raise CloudDeletionError("api.cloud_deletion.reason_required")
+    reason = owner_reason(reason)
     _validate_files(connection, vault, _files_by_id(connection, [str(f["file_id"]) for f in files]),
                     check_local=False)
     return _record_consent(connection, vault_id=int(vault["id"]), files=files, preview=preview,

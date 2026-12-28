@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { cleanup, screen, waitFor } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -63,17 +63,18 @@ describe("Vault Deletion of a Tombstone (#717)", () => {
     setup({ previewReply: { body: { ...preview, early_deletion_version_count: 1200, early_deletion_byte_count: 2 * 1024 ** 3,
       savings_from: "2027-05-15T10:00:00+00:00", early_deletion_estimated_count: 0,
       by_storage_class: preview.by_storage_class.map((entry) => ({ ...entry, early_deletion_byte_count: entry.early_deletion_version_count ? 2 * 1024 ** 3 : 0 })) } } });
-    const line = await screen.findByTestId("vault-deletion-minimum");
-    expect(line).toHaveTextContent("1,200 versions (2.0 GiB) have been in Deep Archive for less than 180 days.");
-    expect(line).toHaveTextContent(/Deleting them now saves nothing: AWS still bills the remaining days \(~€4\.50\)\. Savings start on May 15, 2027\./);
-    expect(line).toHaveTextContent("Estimate from AWS list prices, not from your bill.");
+    expect(await screen.findByTestId("vault-deletion-minimum")).toHaveTextContent("Deleting them now saves nothing: AWS still bills ~€4.50. Savings start on May 15, 2027.");
+    const details = screen.getByTestId("vault-deletion-details");
+    expect(details).toHaveTextContent("1,200 versions (2.0 GiB) have been in Deep Archive for less than 180 days.");
+    expect(details).toHaveTextContent("Estimate from AWS list prices, not from your bill.");
   });
 
   it("names estimated entries as versions, not files", async () => {
     setup({ previewReply: { body: { ...preview, early_deletion_version_count: 1200, early_deletion_byte_count: 2 * 1024 ** 3,
       savings_from: "2027-05-15T10:00:00+00:00", early_deletion_estimated_count: 1200,
       by_storage_class: preview.by_storage_class.map((entry) => ({ ...entry, early_deletion_byte_count: entry.early_deletion_version_count ? 2 * 1024 ** 3 : 0 })) } } });
-    const line = await screen.findByTestId("vault-deletion-minimum");
+    await screen.findByTestId("vault-deletion-minimum");
+    const line = screen.getByTestId("vault-deletion-details");
     expect(line).toHaveTextContent("Class entry estimated from the storage plan for 1,200 versions.");
     expect(line).not.toHaveTextContent(/1,200 files/);
   });
@@ -83,16 +84,16 @@ describe("Vault Deletion of a Tombstone (#717)", () => {
     setup({ previewReply: { body: { ...preview, retention_lock: { days: 180, mode: "GOVERNANCE", locked_count: 3,
       locked_bytes: 1024 ** 3, locked_from: "2027-02-01T10:00:00+00:00", locked_until: "2027-04-01T10:00:00+00:00" } } } });
     const line = await screen.findByTestId("vault-deletion-retention-lock");
-    expect(line).toHaveTextContent("Retention Lock: 3 versions (1.0 GiB) will still be locked.");
-    expect(line).toHaveTextContent("Deletable from Feb 1, 2027 (the last from Apr 1, 2027)");
+    expect(line).toHaveTextContent("Retention Lock: 3 copies (1.0 GiB) will still be locked.");
+    expect(line).toHaveTextContent("FrostVault deletes them between Feb 1, 2027 and Apr 1, 2027, as each lock ends.");
   });
 
   it("shows a deferred deletion as waiting for its locked versions, not as failed", async () => {
     setup({ status: { ...pending, request: { ...request, attempts: 1, retained_count: 2,
       retained_until: "2027-04-01T10:00:00+00:00", next_attempt_at: "2027-02-01T10:00:00+00:00" } } });
     const waiting = await screen.findByTestId("vault-deletion-retained");
-    expect(waiting).toHaveTextContent("Only 2 versions under Retention Lock are left: the last is deletable from Apr 1, 2027.");
-    expect(waiting).toHaveTextContent("this is not an error");
+    expect(waiting).toHaveTextContent("2 locked copies are left: the last can be deleted from Apr 1, 2027.");
+    expect(waiting).toHaveTextContent("FrostVault does it by itself.");
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByTestId("vault-deletion-countdown")).toBeNull();
   });
@@ -103,34 +104,39 @@ describe("Vault Deletion of a Tombstone (#717)", () => {
     expect(screen.queryByTestId("vault-deletion-minimum")).toBeNull();
   });
 
-  it("shows the live preview and requires the exact name and a reason before scheduling", async () => {
+  it("shows the live preview and requires the exact name before scheduling; the reason is optional (#905)", async () => {
     const user = userEvent.setup(); const { calls } = setup();
     const summary = await screen.findByTestId("vault-deletion-preview");
-    expect(screen.getByTestId("vault-deletion-local-note")).toHaveTextContent("Local files stay where they are, but they will no longer have a copy in the cloud.");
-    expect(screen.getByText(new RegExp(`Every version and delete marker under ${PREFIX}`))).toBeInTheDocument();
-    expect(summary).toHaveTextContent("In the cloud now: 3 objects, 5 versions, 1 delete marker");
-    expect(summary).toHaveTextContent("DEEP_ARCHIVE");
-    expect(screen.getByText("Also 1 unfinished upload, aborted with the rest.")).toBeInTheDocument();
-    expect(screen.getByTestId("vault-deletion-early-cost")).toHaveTextContent(/Early deletion charge \(estimate\): .*4[.,]50/);
-    expect(screen.getByText("4 files of this Vault are still on the server: they stay there.")).toBeInTheDocument();
-    expect(screen.getByText("A 7-day cancellable delay applies before any deletion call.")).toBeInTheDocument();
-    expect(screen.getByText("A recent reauthentication is required.")).toBeInTheDocument();
+    // What stays, what is lost, what it costs and how long it can be cancelled are visible.
+    expect(within(summary).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "4 files stay on the server, without a copy in the cloud.",
+      "3.0 GiB will be deleted from the cloud for good.",
+      "Estimated cost of deleting now: €4.50.",
+      "It starts in 7 days. You can cancel until then.",
+    ]);
+    // Everything else waits, closed.
+    const details = screen.getByTestId("vault-deletion-details");
+    expect(details).not.toHaveAttribute("open");
+    expect(details).toHaveTextContent("In the cloud now: 3 objects, 5 versions, 1 delete marker");
+    expect(details).toHaveTextContent("Deep Archive");
+    expect(details).toHaveTextContent("Also 1 unfinished upload, aborted with the rest.");
+    expect(details).toHaveTextContent(`Everything under ${PREFIX} is deleted`);
+    expect(details).toContainElement(screen.getByLabelText("Reason (optional)"));
 
     const submit = screen.getByRole("button", { name: "Delete the Vault in seven days" });
     expect(submit).toBeDisabled();
-    await user.type(screen.getByLabelText("Reason"), "No longer needed");
-    await user.type(screen.getByLabelText("Type the exact Vault name (Photos)"), "photos");
+    await user.type(screen.getByLabelText("Type the Vault name to confirm: Photos"), "photos");
     expect(submit).toBeDisabled();
-    await user.clear(screen.getByLabelText("Type the exact Vault name (Photos)"));
-    await user.type(screen.getByLabelText("Type the exact Vault name (Photos)"), "Photos");
+    await user.clear(screen.getByLabelText("Type the Vault name to confirm: Photos"));
+    await user.type(screen.getByLabelText("Type the Vault name to confirm: Photos"), "Photos");
     await waitFor(() => expect(submit).toBeEnabled());
     await user.click(submit);
 
     const status = await screen.findByTestId("vault-deletion-status");
     expect(status).toHaveAttribute("data-status", "pending");
     expect(calls.find((c) => c.method === "POST")).toEqual({ url: "/api/vaults/2/vault-deletion", method: "POST",
-      body: { confirmation: "Photos", reason: "No longer needed", delete_bucket: false } });
-    expect(status).toHaveTextContent(`Vault Deletion scheduled: it cannot start before ${formatDateTime(pendingUntil)}.`);
+      body: { confirmation: "Photos", reason: "", delete_bucket: false } });
+    expect(status).toHaveTextContent(`Vault Deletion scheduled: it starts on ${formatDateTime(pendingUntil)}, not before.`);
     expect(screen.getByTestId("vault-deletion-countdown")).toHaveTextContent("Time left to cancel: 6 days 5 hours.");
   });
 
@@ -148,9 +154,9 @@ describe("Vault Deletion of a Tombstone (#717)", () => {
     const user = userEvent.setup();
     const { calls } = setup({ previewReply: { status: 502, body: { detail: "listing failed", message_key: "api.vault_deletion.listing_failed" } } });
     await screen.findByTestId("vault-deletion-preview-failed");
-    expect(screen.getByText("The Vault's cloud content could not be listed, so the deletion cannot be confirmed.")).toBeInTheDocument();
-    await user.type(screen.getByLabelText("Reason"), "No longer needed");
-    await user.type(screen.getByLabelText("Type the exact Vault name (Photos)"), "Photos");
+    expect(screen.getByText("FrostVault could not read the Vault's cloud content, so you cannot confirm yet.")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Reason (optional)"), "No longer needed");
+    await user.type(screen.getByLabelText("Type the Vault name to confirm: Photos"), "Photos");
     expect(screen.getByRole("button", { name: "Delete the Vault in seven days" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "List again" }));
     await waitFor(() => expect(calls.filter((c) => c.url.endsWith("/preview"))).toHaveLength(2));
@@ -160,8 +166,8 @@ describe("Vault Deletion of a Tombstone (#717)", () => {
     const user = userEvent.setup(); const { calls } = setup({ status: failed });
     const status = await screen.findByTestId("vault-deletion-status");
     expect(status).toHaveAttribute("data-status", "failed");
-    expect(status).toHaveTextContent("The Vault Deletion did not complete: the Vault stays archived with its catalog.");
-    expect(status).toHaveTextContent("3 items still remain under the Vault prefix.");
+    expect(status).toHaveTextContent("The Vault Deletion did not complete. The Vault stays archived.");
+    expect(status).toHaveTextContent("3 items are still in the cloud.");
     expect(screen.getByRole("button", { name: "Cancel Vault Deletion" })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "Retry now" }));
     await waitFor(() => expect(screen.getByTestId("vault-deletion-status")).toHaveAttribute("data-status", "pending"));
@@ -185,8 +191,8 @@ describe("Vault Deletion of a Tombstone (#717)", () => {
     const box = await screen.findByLabelText("Also delete the bucket");
     expect(box).not.toBeChecked();
     await user.click(box);
-    await user.type(screen.getByLabelText("Reason"), "No longer needed");
-    await user.type(screen.getByLabelText("Type the exact Vault name (Photos)"), "Photos");
+    await user.type(screen.getByLabelText("Reason (optional)"), "No longer needed");
+    await user.type(screen.getByLabelText("Type the Vault name to confirm: Photos"), "Photos");
     await user.click(screen.getByRole("button", { name: "Delete the Vault in seven days" }));
     await screen.findByTestId("vault-deletion-status");
     expect(calls.find((c) => c.method === "POST")?.body).toEqual({ confirmation: "Photos", reason: "No longer needed", delete_bucket: true });

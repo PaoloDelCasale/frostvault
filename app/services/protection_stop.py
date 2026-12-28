@@ -97,7 +97,7 @@ def _active_work(connection: Any, vault_id: int) -> bool:
 
 
 def stop_protection(connection: Any, *, vault_id: int, actor: str,
-                    cloud_disposition: str, confirmation: str, reason: str) -> dict[str, Any]:
+                    cloud_disposition: str, confirmation: str, reason: str | None = None) -> dict[str, Any]:
     source_directories.lock_vault_root_allocation(connection)
     vault = cloud_deletion.lock_vault(connection, vault_id)
     if vault["lifecycle"] == "tombstone":
@@ -105,8 +105,9 @@ def stop_protection(connection: Any, *, vault_id: int, actor: str,
         raise NotFound("api.protected_vault_not_found")
     if confirmation != vault["name"]:
         raise cloud_deletion.ConfirmationRequired("api.confirmation_required")
-    if cloud_disposition not in {"keep", "delete"} or not reason.strip():
+    if cloud_disposition not in {"keep", "delete"}:
         raise StopRefused("api.stop_protection.choose_disposition")
+    reason = cloud_deletion.owner_reason(reason)
     if vault["lifecycle"] == "stopping":
         group_id = _stop_group(connection, vault_id)
         existing = "delete" if group_id else "keep"
@@ -120,7 +121,7 @@ def stop_protection(connection: Any, *, vault_id: int, actor: str,
                 "UPDATE cloud_purge_requests SET stop_protection=false WHERE group_id=%s",
                 (group_id,))
             record_audit_event(connection, event="folder_protection.cloud_retained", actor=actor,
-                               vault_id=vault_id, outcome="success", reason=reason.strip(),
+                               vault_id=vault_id, outcome="success", reason=reason,
                                group_id=group_id, completed_deletions_not_undone=True)
             reconcile_one(connection, vault_id)
             return status(connection, vault_id)
@@ -147,7 +148,7 @@ def stop_protection(connection: Any, *, vault_id: int, actor: str,
                        (vault_id,))
     record_audit_event(connection, event="folder_protection.stopped", actor=actor,
                        vault_id=vault_id, outcome="requested", cloud_disposition=cloud_disposition,
-                       group_id=group_id, reason=reason.strip(), local_data="retained")
+                       group_id=group_id, reason=reason, local_data="retained")
     # Monitoring ends with the stop: its Problems close now (#715).
     reconcile_problem_states(connection)
     reconcile_one(connection, vault_id)

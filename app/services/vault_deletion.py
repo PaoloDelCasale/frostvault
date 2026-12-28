@@ -1,7 +1,7 @@
 """Vault Deletion: the delayed, cancellable removal of a Vault Tombstone (#717).
 
 ADR-0047. Only a Tombstone can be deleted. The Owner confirms with the exact
-Vault name, a reason and a fresh authentication, after a preview from a live
+Vault name and a fresh authentication (a reason is optional, #905), after a preview from a live
 listing of the Vault's prefix: the whole Vault Bucket of a Vault created since
 #735 (ADR-0049), ``vaults/{uuid}/`` in the shared bucket of an older Vault. The same seven-day delay as
 Delayed Cloud Deletion follows (``vault_deletions.run_after``); until then the
@@ -58,7 +58,7 @@ from psycopg.types.json import Jsonb
 from ..errors import DomainError, VaultNotFound
 from . import retention_lock
 from .audit_events import record_audit_event
-from .cloud_deletion import DELETION_DELAY_SECONDS, ConfirmationRequired, lock_vault
+from .cloud_deletion import DELETION_DELAY_SECONDS, REASON_MAX_LENGTH, ConfirmationRequired, lock_vault
 from .cost_estimates import list_prices
 from .lifecycle_profiles import LifecycleProfile, profile_from_json
 from .minimum_storage import class_entry, remaining_cost
@@ -439,8 +439,8 @@ def status(connection: Any, vault_id: int) -> dict[str, Any]:
 
 
 def request_deletion(connection: Any, *, vault_id: int, actor: str, confirmation: str,
-                     reason: str, preview_summary: dict[str, Any],
-                     requested_at: str, delete_bucket: bool = False) -> dict[str, Any]:
+                     preview_summary: dict[str, Any], requested_at: str,
+                     reason: str | None = None, delete_bucket: bool = False) -> dict[str, Any]:
     """Record the Owner's consent, one per Vault, runnable after the delay.
 
     ``delete_bucket`` (#739) is offered only for a dedicated Vault Bucket: the
@@ -450,8 +450,9 @@ def request_deletion(connection: Any, *, vault_id: int, actor: str, confirmation
     require_tombstone(vault)
     if confirmation != vault["name"]:
         raise ConfirmationRequired("api.vault_deletion.confirmation")
-    if not (reason or "").strip() or len(reason) > 500:
-        raise VaultDeletionError("A deletion reason is required", "reason")
+    reason = (reason or "").strip() or None
+    if reason and len(reason) > REASON_MAX_LENGTH:
+        raise VaultDeletionError("The deletion reason is too long", "reason")
     if _request_row(connection, vault_id, lock=True):
         raise VaultDeletionError("A Vault Deletion is already requested", "already_requested")
     if connection.execute(
@@ -469,12 +470,12 @@ def request_deletion(connection: Any, *, vault_id: int, actor: str, confirmation
         """INSERT INTO vault_deletions(vault_id, status, actor, reason, requested_at,
                                        run_after, preview, delete_bucket)
            VALUES (%s, 'pending', %s, %s, %s, %s, %s, %s)""",
-        (vault_id, actor, reason.strip(), requested, pending_until, Jsonb(preview_summary),
+        (vault_id, actor, reason, requested, pending_until, Jsonb(preview_summary),
          bool(delete_bucket)))
     record_audit_event(connection, event="folder_protection.vault_deletion_requested",
                        actor=actor, vault_id=vault_id, outcome="requested",
                        vault_uuid=str(vault["uuid"]), vault_name=vault["name"],
-                       reason=reason.strip(), pending_until=pending_until.isoformat(),
+                       reason=reason, pending_until=pending_until.isoformat(),
                        preview={k: preview_summary.get(k) for k in (
                            "object_count", "version_count", "delete_marker_count",
                            "multipart_upload_count", "byte_count", "early_deletion_cost")},
