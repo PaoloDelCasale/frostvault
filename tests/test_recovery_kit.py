@@ -79,7 +79,7 @@ class RecoveryKitTests(unittest.TestCase):
         for bucket in (None, pending):
             with self.subTest(bucket=bucket), self.assertRaises(recovery_kit.RecoveryKitUnavailable) as caught:
                 recovery_kit.build_recovery_kit(self.config, bucket=bucket)
-            self.assertIn("System Bucket", str(caught.exception))
+            self.assertIn("after the first backup", str(caught.exception))
 
     def test_the_configured_bucket_is_named_without_a_database(self):
         configured = replace(self.config, metadata_backup_bucket="my-backups")

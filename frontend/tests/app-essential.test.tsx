@@ -124,8 +124,12 @@ describe("Owner app routing and shell (#512)", () => {
   it("System holds installation settings only, not the Vault list (#515)", async () => {
     window.history.replaceState({}, "", "/system"); show();
     expect(await screen.findByRole("heading", { level: 1, name: "System" })).toBeInTheDocument();
-    for (const name of ["Recovery Kit", "Email notifications", "Failed uploads"]) expect(screen.getByRole("heading", { level: 2, name })).toBeInTheDocument();
-    expect(await screen.findByTestId("email-not-configured")).toBeInTheDocument();
+    for (const name of ["Recovery", "Folders and uploads", "Notifications and costs"]) expect(screen.getByRole("heading", { level: 2, name })).toBeInTheDocument();
+    for (const name of ["Recovery Kit", "Metadata backups", "Source Volumes", "Failed uploads", "Email notifications", "Cost billed by AWS"]) expect(screen.getByRole("heading", { level: 3, name })).toBeInTheDocument();
+    // The state is read without opening the row.
+    expect(await screen.findByTestId("email-not-configured")).not.toBeVisible();
+    expect(screen.getByTestId("setting-state-email")).toHaveTextContent("Not configured");
+    expect(screen.getByTestId("setting-state-email")).toHaveAttribute("data-attention", "true");
     const main = screen.getByRole("main");
     expect(within(main).queryByText("Second")).not.toBeInTheDocument();
     expect(within(main).queryByRole("link", { name: /new vault|protect a folder/i })).not.toBeInTheDocument();

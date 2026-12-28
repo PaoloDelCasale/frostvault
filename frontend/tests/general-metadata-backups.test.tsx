@@ -236,18 +236,19 @@ describe("MetadataBackupsSection", () => {
     renderSection();
 
     expect(
-      await screen.findByRole("heading", { name: "Metadata backups", level: 2 }),
+      await screen.findByRole("heading", { name: "Metadata backups", level: 3 }),
     ).toBeInTheDocument();
-    expect(screen.getByText("Full success · copy off this server")).toBeInTheDocument();
+    expect(screen.getByText("Complete")).toBeInTheDocument();
     expect(
-      screen.getByText("Local-only success · no copy off this server"),
+      screen.getByText("Only on this server"),
     ).toBeInTheDocument();
     expect(screen.getByText("Failed")).toBeInTheDocument();
-    expect(screen.getByText("In progress")).toBeInTheDocument();
-    expect(screen.getByText("Verified")).toBeInTheDocument();
-    expect(screen.getAllByText("Not verified")).toHaveLength(3);
+    // The row state and the run itself.
+    expect(screen.getAllByText("In progress")).toHaveLength(2);
+    expect(screen.getByText(/^Verified ·/)).toBeInTheDocument();
+    expect(screen.getAllByText(/^Not verified/)).toHaveLength(3);
     expect(screen.getByText("Configured off-host storage is unavailable")).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Download artifact" })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "Download backup" })).toHaveLength(2);
     expect(screen.queryByText("/data/backups/metadata-3.bak.enc")).not.toBeInTheDocument();
   });
 
@@ -300,9 +301,9 @@ describe("MetadataBackupsSection", () => {
     expect(summary).toHaveTextContent(
       `Most recent backup: No. 3 from ${formatDateTime(listed[0].created_at)}, verification expected ${formatDateTime(next)}`,
     );
-    const newest = screen.getByRole("article", { name: "Backup run #3" });
-    expect(newest).toHaveTextContent(`Not verified·verification expected ${formatDateTime(next)}`);
-    const older = screen.getByRole("article", { name: "Backup run #2" });
+    const newest = screen.getByRole("article", { name: "Backup no. 3" });
+    expect(newest).toHaveTextContent(`Not verified · verification expected ${formatDateTime(next)}`);
+    const older = screen.getByRole("article", { name: "Backup no. 2" });
     expect(older).toHaveTextContent("automatic verification only checks the most recent backup");
   });
 
@@ -343,11 +344,11 @@ describe("MetadataBackupsSection", () => {
   it("names the System Bucket that receives off-host copies, or why there is none (#734)", async () => {
     const cases: Array<[Record<string, unknown>, string]> = [
       [{ system_bucket: { name: "frostvault-system-k3x9q0ab", region: "eu-south-1", origin: "created", ready: true }, off_host: true },
-        "Off-host copies go to system/backups/ in the System Bucket frostvault-system-k3x9q0ab (eu-south-1)."],
+        "are in the System Bucket frostvault-system-k3x9q0ab (eu-south-1), under system/backups/."],
       [{ system_bucket: { name: "frostvault-system-k3x9q0ab", region: "eu-south-1", origin: "created", ready: false }, off_host: true },
         "FrostVault is creating the System Bucket frostvault-system-k3x9q0ab (eu-south-1)"],
       [{ system_bucket: null, off_host: true }, "FrostVault creates the System Bucket"],
-      [{ system_bucket: null, off_host: false }, "backups stay on this server"],
+      [{ system_bucket: null, off_host: false }, "Backups stay on this server only"],
     ];
     for (const [extra, text] of cases) {
       const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
@@ -391,12 +392,12 @@ describe("MetadataBackupsSection", () => {
     configureApiClient({ fetch: fetchMock });
 
     renderSection();
-    await screen.findByRole("heading", { name: "Metadata backups", level: 2 });
+    await screen.findByRole("heading", { name: "Metadata backups", level: 3 });
 
-    const runButton = screen.getByRole("button", { name: "Run metadata backup" });
+    const runButton = screen.getByRole("button", { name: "Back up now" });
     await user.click(runButton);
     expect(
-      screen.getByRole("button", { name: "Running metadata backup…" }),
+      screen.getByRole("button", { name: "Backing up…" }),
     ).toBeDisabled();
     expect(
       screen.getByText("Creating and storing the encrypted backup…"),
@@ -405,14 +406,14 @@ describe("MetadataBackupsSection", () => {
     run.resolve(jsonResponse({ ok: true }));
     await waitFor(() => {
       expect(
-        screen.getByText("Metadata backup completed; the run list has been refreshed."),
+        screen.getByText("Backup completed."),
       ).toBeInTheDocument();
     });
 
     shouldFail = true;
-    await user.click(screen.getByRole("button", { name: "Run metadata backup" }));
+    await user.click(screen.getByRole("button", { name: "Back up now" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("S3 upload failed");
-    expect(screen.getByRole("button", { name: "Run metadata backup" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Back up now" })).toBeEnabled();
   });
 
   it("downloads only after the recorded, response, and blob SHA-256 values agree", async () => {
@@ -428,8 +429,8 @@ describe("MetadataBackupsSection", () => {
         INTEGRITY_DIGEST.toUpperCase(),
       );
       renderSection();
-      await screen.findByRole("heading", { name: "Metadata backups", level: 2 });
-      await user.click(screen.getByRole("button", { name: "Download artifact" }));
+      await screen.findByRole("heading", { name: "Metadata backups", level: 3 });
+      await user.click(screen.getByRole("button", { name: "Download backup" }));
 
       await waitFor(() => expect(objectUrls.createObjectURL).toHaveBeenCalledOnce());
       const downloaded = objectUrls.createObjectURL.mock.calls[0]?.[0] as Blob;
@@ -450,11 +451,11 @@ describe("MetadataBackupsSection", () => {
     try {
       configureIntegrityScenario("valid metadata backup", "f".repeat(64));
       renderSection();
-      await screen.findByRole("heading", { name: "Metadata backups", level: 2 });
-      await user.click(screen.getByRole("button", { name: "Download artifact" }));
+      await screen.findByRole("heading", { name: "Metadata backups", level: 3 });
+      await user.click(screen.getByRole("button", { name: "Download backup" }));
 
       expect(await screen.findByRole("alert")).toHaveTextContent(
-        "The downloaded artifact checksum does not match the recorded checksum.",
+        "The downloaded file does not match the recorded backup, so it was not saved.",
       );
       expect(objectUrls.createObjectURL).not.toHaveBeenCalled();
     } finally {
@@ -474,11 +475,11 @@ describe("MetadataBackupsSection", () => {
       try {
         configureIntegrityScenario("valid metadata backup", checksumHeader);
         renderSection();
-        await screen.findByRole("heading", { name: "Metadata backups", level: 2 });
-        await user.click(screen.getByRole("button", { name: "Download artifact" }));
+        await screen.findByRole("heading", { name: "Metadata backups", level: 3 });
+        await user.click(screen.getByRole("button", { name: "Download backup" }));
 
         expect(await screen.findByRole("alert")).toHaveTextContent(
-          "Download stopped because the artifact integrity could not be verified.",
+          "The backup could not be checked, so it was not saved.",
         );
         expect(objectUrls.createObjectURL).not.toHaveBeenCalled();
       } finally {
@@ -504,11 +505,11 @@ describe("MetadataBackupsSection", () => {
           run,
         );
         renderSection();
-        await screen.findByRole("heading", { name: "Metadata backups", level: 2 });
-        await user.click(screen.getByRole("button", { name: "Download artifact" }));
+        await screen.findByRole("heading", { name: "Metadata backups", level: 3 });
+        await user.click(screen.getByRole("button", { name: "Download backup" }));
 
         expect(await screen.findByRole("alert")).toHaveTextContent(
-          "Download stopped because the artifact integrity could not be verified.",
+          "The backup could not be checked, so it was not saved.",
         );
         expect(objectUrls.createObjectURL).not.toHaveBeenCalled();
       } finally {
@@ -527,11 +528,11 @@ describe("MetadataBackupsSection", () => {
         INTEGRITY_DIGEST,
       );
       renderSection();
-      await screen.findByRole("heading", { name: "Metadata backups", level: 2 });
-      await user.click(screen.getByRole("button", { name: "Download artifact" }));
+      await screen.findByRole("heading", { name: "Metadata backups", level: 3 });
+      await user.click(screen.getByRole("button", { name: "Download backup" }));
 
       expect(await screen.findByRole("alert")).toHaveTextContent(
-        "The downloaded artifact checksum does not match the recorded checksum.",
+        "The downloaded file does not match the recorded backup, so it was not saved.",
       );
       expect(objectUrls.createObjectURL).not.toHaveBeenCalled();
     } finally {
@@ -546,11 +547,11 @@ describe("MetadataBackupsSection", () => {
     try {
       configureIntegrityScenario("valid metadata backup", INTEGRITY_DIGEST);
       renderSection();
-      await screen.findByRole("heading", { name: "Metadata backups", level: 2 });
-      await user.click(screen.getByRole("button", { name: "Download artifact" }));
+      await screen.findByRole("heading", { name: "Metadata backups", level: 3 });
+      await user.click(screen.getByRole("button", { name: "Download backup" }));
 
       expect(await screen.findByRole("alert")).toHaveTextContent(
-        "This browser cannot verify the artifact integrity, so the download was stopped.",
+        "This browser cannot check the backup, so it was not saved.",
       );
       expect(objectUrls.createObjectURL).not.toHaveBeenCalled();
     } finally {
@@ -578,8 +579,8 @@ describe("MetadataBackupsSection", () => {
       });
       configureApiClient({ fetch: fetchMock });
       renderSection();
-      await screen.findByRole("heading", { name: "Metadata backups", level: 2 });
-      await user.click(screen.getByRole("button", { name: "Download artifact" }));
+      await screen.findByRole("heading", { name: "Metadata backups", level: 3 });
+      await user.click(screen.getByRole("button", { name: "Download backup" }));
 
       expect(await screen.findByRole("alert")).toHaveTextContent("upstream reset");
       expect(objectUrls.createObjectURL).not.toHaveBeenCalled();

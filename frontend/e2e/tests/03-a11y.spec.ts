@@ -13,6 +13,8 @@ test.describe("essential interface accessibility", () => {
     for (const row of await page.locator("[data-section] > details > summary").all()) await row.click();
     await expect(page.locator('[data-panel="retention"]')).toBeVisible(); await noOverflow();
     await page.goto("/system"); await expect(page.getByRole("heading", { level: 1, name: /^system$/i })).toBeVisible(); await noOverflow();
+    for (const row of await page.locator("[data-section] > details > summary").all()) await row.click();
+    await expect(page.getByTestId("billing-export")).toBeVisible(); await noOverflow();
     await page.goto("/"); await expect(page.getByTestId("overview-cards")).toBeVisible(); await noOverflow();
   });
   test("phone menu traps focus, has 44px targets and the fixed destinations; Escape closes it", async ({ page }, info) => {

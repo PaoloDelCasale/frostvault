@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { DropdownMenu } from "radix-ui";
 import { MoreHorizontal } from "lucide-react";
 import { apiQueryKeys, vaultApi, type VaultInclusionPreview } from "@/api";
+import { MoreDetails } from "@/components/MoreDetails";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { errorMessage } from "@/lib/errorMessage";
@@ -57,10 +58,12 @@ export function ExcludeDialog({ vaultId, target, t, onClose, onDone }: {
     try { await vaultApi(vaultId).exclude(target.path, target.isDirectory); onDone(); }
     catch (cause) { setError(errorMessage(cause, t)); setBusy(false); }
   }
+  const body = target.isDirectory ? "exclusions.confirm_exclude_folder" : "exclusions.confirm_exclude_file";
   return <ConfirmDialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }} tone="default" keepOpenOnConfirm confirmDisabled={busy}
     title={t("exclusions.confirm_exclude_title", { name: target.name })}
-    description={t(target.isDirectory ? "exclusions.confirm_exclude_folder" : "exclusions.confirm_exclude_file", { rule })}
+    description={t(body)}
     confirmLabel={t("exclusions.exclude")} cancelLabel={t("ui.cancel")} onConfirm={() => void confirm()}>
+    <MoreDetails label={t("ui.more_details")}>{t(`${body}.details`, { rule })}</MoreDetails>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
   </ConfirmDialog>;
 }

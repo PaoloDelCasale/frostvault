@@ -1,9 +1,11 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { apiQueryKeys, readOnMount, fetchGeneralSourceVolumes } from "@/api";
-import { Panel } from "@/components/Panel";
+import { MoreDetails } from "@/components/MoreDetails";
+import { SettingsRow } from "@/components/SettingsRow";
 import { useI18n } from "@/i18n/useI18n";
 import { errorMessage } from "@/lib/errorMessage";
+import { detailsOf } from "@/lib/textDetails";
 import { cn } from "@/lib/utils";
 
 type HealthTone = "good" | "warn" | "bad";
@@ -25,67 +27,35 @@ export function SourceVolumesSection() {
   const items = loaded.data?.items;
   const error = loaded.error ? errorMessage(loaded.error, t) : "";
 
-  if (!items) {
-    return error ? (
-      <p role="alert">{error}</p>
-    ) : (
-      <p className="text-sm text-muted">{t("general.sources_loading")}</p>
-    );
-  }
+  const unhealthy = items?.filter((item) => sourceHealthTone(item.health) !== "good").length ?? 0;
+  const state = error ? t("system.state_unreadable") : !items ? undefined
+    : unhealthy ? t("system.state_volumes_check", { count: unhealthy })
+      : items.length ? t("system.state_volumes_ok", { count: items.length }) : t("system.state_volumes_none");
 
-  return (
-    <section aria-labelledby="general-sources-heading" className="grid gap-4">
-      <div>
-        <h2 id="general-sources-heading" className="text-xl font-bold">
-          {t("general.sources_heading")}
-        </h2>
-        <p className="mt-1 text-sm text-muted">{t("general.sources_subtitle")}</p>
-      </div>
-      {items.length === 0 ? (
-        <Panel className="p-5">
-          <p className="text-sm text-muted">{t("general.sources_empty")}</p>
-          <p className="mt-2 text-sm">{t("general.sources_nested_mount_help")}</p>
-        </Panel>
-      ) : (
-        <ul className="grid gap-3" role="list">
-          {items.map((item) => (
-            <li key={item.alias}>
-              <Panel className="p-5">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <h3 className="text-lg font-bold">/sources/{item.alias}</h3>
-                    <p className="mt-1 break-all text-sm text-muted">{item.path}</p>
-                  </div>
-                  <span data-testid="source-health" data-tone={sourceHealthTone(item.health)}
-                    className={cn("rounded-[10px] px-3 py-1 text-xs font-bold uppercase", HEALTH_TONE_CLASSES[sourceHealthTone(item.health)])}>
-                    {t(`general.sources_health_${item.health}`)}
-                  </span>
-                </div>
-                <dl className="mt-4 grid gap-2 text-sm sm:grid-cols-2">
-                  <div>
-                    <dt className="font-bold text-muted">
-                      {t("general.sources_access")}
-                    </dt>
-                    <dd>{t(`general.sources_access_${item.access}`)}</dd>
-                  </div>
-                  <div>
-                    <dt className="font-bold text-muted">
-                      {t("general.sources_vault_count")}
-                    </dt>
-                    <dd>{item.vault_count}</dd>
-                  </div>
-                </dl>
-                {item.diagnostic || item.health !== "ok" ? (
-                  <p className="mt-3 text-sm" role="status">
-                    {item.diagnostic ||
-                      t(`general.sources_diagnostic_${item.health}`)}
-                  </p>
-                ) : null}
-              </Panel>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
+  return <SettingsRow id="source-volumes" title={t("general.sources_heading")} summary={t("general.sources_subtitle")}
+    state={state} attention={Boolean(error) || unhealthy > 0}>
+    {error ? <p role="alert">{error}</p>
+      : !items ? <p className="text-sm text-muted">{t("general.sources_loading")}</p>
+        : items.length === 0 ? <>
+          <p className="text-sm">{t("general.sources_empty")} {t("general.sources_nested_mount_help")}</p>
+          <MoreDetails label={t("ui.more_details")}>{t("general.sources_nested_mount_help.details")}</MoreDetails>
+        </> : <ul className="grid gap-3" role="list">
+          {items.map((item) => {
+            const diagnostic = `general.sources_diagnostic_${item.health}`;
+            const more = item.diagnostic ? "" : detailsOf(t, diagnostic);
+            return <li key={item.alias} className="grid min-w-0 gap-2 rounded-card border border-line p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <h4 className="min-w-0 break-all font-semibold">{item.path}</h4>
+                <span data-testid="source-health" data-tone={sourceHealthTone(item.health)}
+                  className={cn("rounded-[10px] px-3 py-1 text-xs font-bold uppercase", HEALTH_TONE_CLASSES[sourceHealthTone(item.health)])}>
+                  {t(`general.sources_health_${item.health}`)}
+                </span>
+              </div>
+              <p className="text-sm text-muted">{t(`general.sources_access_${item.access}`)} · {t("general.sources_vault_count", { count: item.vault_count })}</p>
+              {item.diagnostic || item.health !== "ok" ? <p className="text-sm" role="status">{item.diagnostic || t(diagnostic)}</p> : null}
+              {more ? <MoreDetails label={t("ui.more_details")}>{more}</MoreDetails> : null}
+            </li>;
+          })}
+        </ul>}
+  </SettingsRow>;
 }

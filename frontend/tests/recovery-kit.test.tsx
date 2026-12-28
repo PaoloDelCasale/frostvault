@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { configureApiClient, resetApiClientForTests } from "@/api";
@@ -42,8 +42,12 @@ describe("Installation Recovery Kit", () => {
     expect(warning).toHaveTextContent(/Nov 2, 2026, \d{1,2}:\d{2}\s?[AP]M/);
     expect(warning).not.toHaveTextContent("2026-11-02T");
     expect(warning).toHaveTextContent("42 files updated");
+    // Read without opening the row; the kit's own state asks to store it.
+    expect(within(warning).getByText(/Reconnect every Vault/)).toBeVisible();
+    expect(screen.getByTestId("setting-state-recovery-kit")).toHaveTextContent("To store outside this server");
     await userEvent.click(screen.getByRole("button", { name: /I have stored/i }));
-    expect(await screen.findByText("Custody confirmed for the current kit.")).toBeInTheDocument();
+    expect(await screen.findByText("You confirmed that the current kit is stored outside this server.")).toBeInTheDocument();
+    expect(screen.getByTestId("setting-state-recovery-kit")).toHaveTextContent("Stored outside this server");
     expect(screen.getByTestId("metadata-restore-warning")).toBeInTheDocument();
   });
 
@@ -60,9 +64,9 @@ describe("Installation Recovery Kit", () => {
     configureApiClient({ fetch: fetchMock, csrfToken: "csrf" });
     renderSection();
     const notice = await screen.findByTestId("recovery-kit-awaiting-backup");
-    expect(notice).toHaveTextContent("first metadata backup that succeeds in the System Bucket frostvault-system-k3x9q0ab (eu-south-1)");
+    expect(notice).toHaveTextContent("must reach the System Bucket frostvault-system-k3x9q0ab (eu-south-1)");
     expect(notice).toHaveTextContent("keep your previous kit");
-    expect(notice).toHaveTextContent("in the bucket it names");
+    expect(notice).toHaveTextContent("names the bucket that holds the earlier backups");
     expect(screen.queryByRole("button", { name: /download/i })).not.toBeInTheDocument();
   });
 
@@ -81,7 +85,7 @@ describe("Installation Recovery Kit", () => {
     configureApiClient({ fetch: fetchMock, csrfToken: "csrf" });
     renderSection();
     const kept = await screen.findByTestId("kept-cloud-keys");
-    expect(kept).toHaveTextContent("appear under a previous name");
+    expect(kept).toHaveTextContent("have an older name in the cloud");
     expect(screen.getByRole("link", { name: "Immich: 5 files under a previous name" })).toHaveAttribute("href", "/vaults/3/files?kept_key=1");
     expect(screen.getByRole("link", { name: "Docs: 1 file under a previous name" })).toHaveAttribute("href", "/vaults/4/files?kept_key=1");
     // A stopped Vault has no file list to open: named, not linked.

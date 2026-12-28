@@ -174,9 +174,9 @@ describe("aggregate upload activity", () => {
     const indicator = await screen.findByTestId("upload-indicator");
     expect(indicator).toHaveAccessibleName(t("activity.indicator_finish", {
       count: 132693, size: formatBytes(514 * 1024 ** 3 + 40 * 1024 ** 2), speed: "13.2 MB/s", time: expectedFinishShort(finish) }));
-    // The tooltip says what is counted and over which windows.
-    expect(indicator.title).toContain(t("activity.current_work", { seconds: 20, minutes: 5 }));
     await openPanel();
+    // The closed details say what is counted and over which windows.
+    expect(screen.getByText(/last 20 seconds.*last 5 minutes/)).not.toBeVisible();
     expect(screen.getAllByTestId("activity-finish")[0]).toHaveTextContent(expectedFinishText(finish, t));
     expect(screen.getAllByTestId("activity-finish")[0]).toHaveTextContent("limited by the upload");
     const rate = screen.getAllByTestId("activity-rate")[0];

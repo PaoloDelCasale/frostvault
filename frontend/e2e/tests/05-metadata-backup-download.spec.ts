@@ -77,13 +77,14 @@ test.describe("metadata backup download checksum", () => {
     await expect(
       page.getByRole("heading", {
         name: /metadata backups|backup dei metadati/i,
-        level: 2,
+        level: 3,
       }),
     ).toBeVisible();
+    await page.locator('[data-section="metadata-backups"] summary').first().click();
 
     const downloadPromise = page.waitForEvent("download");
     await page
-      .getByRole("button", { name: /download artifact|scarica artefatto/i })
+      .getByRole("button", { name: /download backup|scarica il backup/i })
       .click();
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toBe("metadata-10.bak.enc");
@@ -108,15 +109,16 @@ test.describe("metadata backup download checksum", () => {
     await expect(
       page.getByRole("heading", {
         name: /metadata backups|backup dei metadati/i,
-        level: 2,
+        level: 3,
       }),
     ).toBeVisible();
+    await page.locator('[data-section="metadata-backups"] summary').first().click();
 
     await page
-      .getByRole("button", { name: /download artifact|scarica artefatto/i })
+      .getByRole("button", { name: /download backup|scarica il backup/i })
       .click();
     await expect(page.getByRole("alert")).toContainText(
-      /checksum does not match|checksum dell.artefatto/i,
+      /does not match the recorded backup|non corrisponde al backup/i,
     );
   });
 });
