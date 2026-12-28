@@ -34,7 +34,7 @@ Length, tone and what belongs in the details: [interface-texts.md](interface-tex
    ```
 
    `tests.test_i18n.CatalogIntegrityTests` fails on missing/unused critical keys
-   and on EN/IT key-set drift.
+   and on EN/IT key-set drift; `TextLengthTests` fails on texts over their limit.
 
 ## Italian terminology
 

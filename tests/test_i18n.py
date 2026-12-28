@@ -127,6 +127,36 @@ class CatalogIntegrityTests(unittest.TestCase):
         self.assertEqual(i18n_checks.locale_key_parity(), {})
 
 
+class TextLengthTests(unittest.TestCase):
+    """#908: short visible texts, longer details (docs/interface-texts.md)."""
+
+    def test_every_text_is_within_its_limit_or_a_listed_exception(self) -> None:
+        for locale in i18n.SUPPORTED_LOCALES:
+            with self.subTest(locale=locale):
+                over = {key: words for key, words in i18n_checks.long_texts(i18n.catalog(locale)).items()
+                        if key not in i18n_checks.LONG_TEXT_EXCEPTIONS}
+                self.assertEqual(over, {}, "Shorten it, or move the explanation to `<key>.details` "
+                                           "(docs/interface-texts.md)")
+
+    def test_exceptions_give_a_reason_and_are_still_needed(self) -> None:
+        needed = {key for locale in i18n.SUPPORTED_LOCALES for key in i18n_checks.long_texts(i18n.catalog(locale))}
+        self.assertEqual(set(i18n_checks.LONG_TEXT_EXCEPTIONS) - needed, set())
+        self.assertTrue(all(reason.strip() for reason in i18n_checks.LONG_TEXT_EXCEPTIONS.values()))
+
+    def test_limits_count_each_paragraph_and_both_plural_forms(self) -> None:
+        words = lambda count: " ".join(["word"] * count)
+        self.assertEqual(i18n_checks.long_texts({
+            "a.short": words(25),
+            "a.long": words(26),
+            "a.paragraphs": f"{words(25)}\n{words(25)}",
+            "a.short.details": words(45),
+            "a.long.details": f"{words(10)}\n{words(46)}",
+            "a.counted_one": words(26),
+            "a.counted_other": words(27),
+            "a.counted.details_other": words(45),
+        }), {"a.long": 26, "a.long.details": 46, "a.counted": 27})
+
+
 if __name__ == "__main__":
     unittest.main()
 
