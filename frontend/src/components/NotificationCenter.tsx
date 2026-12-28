@@ -4,6 +4,7 @@ import { Bell, Check, CheckCheck } from "lucide-react";
 
 import { createAppQueryClient, useNotificationPaging, type NotificationItem } from "@/api";
 import { Dialog } from "@/components/Dialog";
+import { MoreDetails } from "@/components/MoreDetails";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { problemLink } from "@/lib/problemLink";
@@ -127,6 +128,9 @@ function NotificationRow({
               : notificationLabel(t, "ui.notifications_show_more", "Show all")}
           </button>
         ) : null}
+        <MoreDetails label={notificationLabel(t, "ui.more_details", "More details")} testId="notification-details">
+          {notificationContent(item.details)}
+        </MoreDetails>
         {item.problem_status ? (
           <p className="text-xs font-bold" data-testid="notification-problem-status">
             {item.problem_status === "open"

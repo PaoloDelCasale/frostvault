@@ -44,6 +44,17 @@ describe("Problems page (#657)", () => {
     expect(within(system!).getByRole("link", { name: "Open problem and remedy: Cloud unreachable" })).toHaveAttribute("href", "/system");
   });
 
+  it("shows what helps to diagnose only on demand (#904)", async () => {
+    renderPage(() => jsonResponse({ items: [{ ...problem, details: "Owned by uid 1000." }, { ...problem, id: 7, details: "" }], unread_count: 0 }));
+    const [row, plain] = await screen.findAllByTestId("problem-row");
+    const details = within(row!).getByTestId("problem-details");
+    expect(details).not.toHaveAttribute("open");
+    await userEvent.setup().click(within(details).getByText(en["ui.more_details"]!));
+    expect(details).toHaveAttribute("open");
+    expect(details).toHaveTextContent("Owned by uid 1000.");
+    expect(within(plain!).queryByTestId("problem-details")).not.toBeInTheDocument();
+  });
+
   it("offers Retry when the problems cannot be loaded", async () => {
     let fail = true;
     renderPage(() => fail ? jsonResponse({ detail: "boom" }, 500) : jsonResponse({ items: [problem], unread_count: 0 }));

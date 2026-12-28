@@ -185,6 +185,7 @@ class NotificationDeliveryTests(FrostVaultTestCase):
         self.assertEqual(keyed["body"], "foto.txt è di nuovo sul server.")
         self.assertEqual(historical["title"], "Historical title")
         self.assertEqual(historical["body"], "Historical body")
+        self.assertEqual(historical["details"], "")
 
     def test_mark_notification_read_persists_for_visible_member(self) -> None:
         with self.database.connect() as connection:

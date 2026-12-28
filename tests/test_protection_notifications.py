@@ -31,24 +31,24 @@ class WeeklySummaryDateTests(unittest.TestCase):
                           'verified_at': '2026-11-15T13:30:00+00:00'},
         'latest': {'id': 5, 'created_at': '2026-11-15T15:05:00+00:00'},
         'next_verification_at': '2026-11-16T13:30:00+00:00'},
-        'vaults': [{'vault_id': 9, 'last_scan': '2026-11-15T13:30:00Z', 'last_audit': None,
+        'vaults': [{'vault_id': 9, 'name': 'Foto', 'last_scan': '2026-11-15T13:30:00Z', 'last_audit': None,
                     'manual_upload': False}]}
 
-    def render(self, tz, locale):
+    def render(self, tz, locale, render=inbox.render_weekly_summary_details):
         env = {key: value for key, value in os.environ.items() if key != 'TZ'}
         if tz is not None:
             env['TZ'] = tz
         with patch.dict(os.environ, env, clear=True):
-            return inbox.render_weekly_summary(self.SUMMARY, locale=locale)
+            return render(self.SUMMARY, locale=locale)
 
     def test_dates_use_the_tz_zone_in_each_language(self):
         it = self.render('Europe/Rome', 'it')
         en = self.render('Europe/Rome', 'en')
         self.assertIn('n. 4 del 15 nov 2026, 14:00, verificato il 15 nov 2026, 14:30', it)
         self.assertIn('n. 5 del 15 nov 2026, 16:05, verifica prevista 16 nov 2026, 14:30', it)
-        self.assertIn('ultima scansione riuscita: 15 nov 2026, 14:30; audit: —', it)
+        self.assertIn('Foto: ultima scansione riuscita 15 nov 2026, 14:30, ultimo controllo del cloud —', it)
         self.assertIn('no. 4 from 15 Nov 2026, 14:00, verified 15 Nov 2026, 14:30', en)
-        self.assertIn('last successful scan: 15 Nov 2026, 14:30; audit: —', en)
+        self.assertIn('Foto: last successful scan 15 Nov 2026, 14:30, last cloud check —', en)
         self.assertNotIn('2026-11-15T', it + en)
 
     def test_missing_or_invalid_tz_falls_back_to_labelled_utc(self):
@@ -105,19 +105,80 @@ class DelayRuleTests(unittest.TestCase):
                 'vaults': [{'vault_id': 9, 'last_scan': 'scan-date', 'last_audit': 'audit-date', 'manual_upload': True}]}
         en = inbox.render_weekly_summary(data, locale='en')
         it = inbox.render_weekly_summary(data, locale='it')
-        for text in (en, it):
-            for value in ('scan-date', 'audit-date'):
-                self.assertIn(value, text)
-        self.assertIn('Last verified backup: 2 Nov 2026', en)
-        self.assertIn('Ultimo backup verificato: 2 nov 2026', it)
         # #654: the same binary units and currency format as the SPA.
-        self.assertIn('6 file, 2,0 GiB', it)
-        self.assertIn('1,23 €', it)
-        self.assertIn('6 files, 2.0 GiB', en)
-        self.assertIn('€1.23', en)
-        self.assertIn('Pending: 3', en)
-        self.assertIn('In attesa: 3', it)
-        self.assertIn('Solo cloud: 5', it)
+        self.assertIn('Estimated cost: €1.23 per month.', en)
+        self.assertIn('Costo stimato: 1,23 € al mese.', it)
+        self.assertIn('3 files waiting to be uploaded', en)
+        self.assertIn('2 file protetti, 5 solo nel cloud.', it)
+        details_en = inbox.render_weekly_summary_details(data, locale='en')
+        details_it = inbox.render_weekly_summary_details(data, locale='it')
+        for text in (details_en, details_it):
+            for value in ('scan-date', 'audit-date', 'Vault 9'):
+                self.assertIn(value, text)
+        self.assertIn('Last verified backup: 2 Nov 2026', details_en)
+        self.assertIn('Ultimo backup verificato: 2 nov 2026', details_it)
+        self.assertIn('6 files, 2.0 GiB', details_en)
+        self.assertIn('6 file, 2,0 GiB', details_it)
+        self.assertIn('caricamento manuale', details_it)
+
+
+class ShortSummaryTests(unittest.TestCase):
+    """#904: the summary says whether all is well, then names only what is not."""
+
+    def summary(self, **changes):
+        return {'states': {'protected': 1234}, 'last_verified_backup': '2026-11-02', 'open_problems': 0,
+                'problems': [], 'cleanup_blocked': 0, 'monthly_cost_estimate': 1.23, 'currency': 'EUR',
+                'vaults': [{'vault_id': 9, 'name': 'Foto', 'last_scan': None, 'last_audit': None}], **changes}
+
+    def problem(self, **changes):
+        return {'event': 'file_unreadable', 'vault_id': 9, 'vault_name': 'Foto',
+                'body_key': 'notification.file_unreadable.body',
+                'message_params': {'path': 'a.txt', 'component': ''}, **changes}
+
+    def test_a_good_week_is_three_short_lines(self):
+        self.assertEqual(inbox.render_weekly_summary(self.summary(), locale='it'),
+                         'Tutto in ordine.\n1.234 file protetti.\nCosto stimato: 1,23 € al mese.')
+        self.assertEqual(inbox.render_weekly_summary(self.summary(), locale='en'),
+                         'All is well.\n1,234 files protected.\nEstimated cost: €1.23 per month.')
+
+    def test_files_waiting_for_upload_are_not_an_anomaly(self):
+        text = inbox.render_weekly_summary(self.summary(states={'protected': 1, 'pending': 1}), locale='en')
+        self.assertTrue(text.startswith('All is well.\n1 file protected.\n1 file waiting to be uploaded.'))
+
+    def test_a_problem_is_named_with_its_vault(self):
+        data = self.summary(open_problems=1, problems=[self.problem()])
+        lines = inbox.render_weekly_summary(data, locale='it').splitlines()
+        self.assertEqual(lines[0], 'C’è qualcosa da controllare.')
+        self.assertTrue(lines[1].startswith('• Foto: '), lines[1])
+        # What to do and why are in the details.
+        self.assertIn('a.txt', inbox.render_weekly_summary_details(data, locale='it'))
+
+    def test_a_summary_stored_before_names_shows_the_vault_number(self):
+        stored = self.problem()
+        del stored['vault_name']
+        data = self.summary(open_problems=1, problems=[stored],
+                            vaults=[{'vault_id': 9, 'last_scan': None, 'last_audit': None, 'suspended': True}])
+        self.assertIn('• Vault 9: ', inbox.render_weekly_summary(data, locale='en'))
+        self.assertIn('Vault 9: last successful scan', inbox.render_weekly_summary_details(data, locale='en'))
+
+    def test_many_problems_are_counted_after_the_first_five(self):
+        data = self.summary(open_problems=8, problems=[self.problem() for _ in range(8)])
+        lines = inbox.render_weekly_summary(data, locale='en').splitlines()
+        self.assertEqual(sum(line.startswith('• Foto: ') for line in lines), 5)
+        self.assertIn('• 3 more Problems', lines)
+
+    def test_every_other_anomaly_has_its_line(self):
+        for changes, line in (
+            ({'states': {'problem': 1}}, '• 1 file with a problem'),
+            ({'states': {'unconfirmed': 2}}, '• 2 files whose protection is not confirmed'),
+            ({'cleanup_blocked': 1}, '• Local space not freed for 1 file'),
+            ({'last_verified_backup': None}, '• No metadata backup has been verified yet'),
+            ({'backup_verification_late': True}, '• The last verified metadata backup is old: 2 Nov 2026'),
+        ):
+            with self.subTest(line=line):
+                lines = inbox.render_weekly_summary(self.summary(**changes), locale='en').splitlines()
+                self.assertEqual(lines[0], 'Something needs your attention.')
+                self.assertIn(line, lines)
 
 
 class FixedNotificationPostgresTests(FrostVaultTestCase):
@@ -441,13 +502,44 @@ class FixedNotificationPostgresTests(FrostVaultTestCase):
         expected = NOW-timedelta(hours=3)+timedelta(seconds=settings.metadata_backup_verify_interval_seconds)
         self.assertEqual(backup['next_verification_at'],expected.isoformat())
         json.dumps(summary)  # stored as notification params
-        it = inbox.render_weekly_summary(summary,locale='it')
+        it = inbox.render_weekly_summary_details(summary,locale='it')
         self.assertIn(f'Ultimo backup verificato: n. {verified} del ',it)
         self.assertIn(f'Backup dei metadati più recente: n. {manual} del ',it)
         from app.i18n import format_datetime
         self.assertIn(f'verifica prevista {format_datetime(expected.isoformat(), "it")}',it)
-        en = inbox.render_weekly_summary(summary,locale='en')
+        en = inbox.render_weekly_summary_details(summary,locale='en')
         self.assertIn(f'Last verified backup: no. {verified} from ',en)
+
+    def test_a_verified_backup_is_late_after_two_missed_verifications(self):
+        interval = timedelta(seconds=settings.metadata_backup_verify_interval_seconds)
+        with self.connect() as c, patch('app.services.source_layout.vault_local_access',return_value=ONLINE):
+            c.execute("INSERT INTO metadata_backup_runs(created_at,finished_at,reason,backend,status,verified_at) "
+                      "VALUES (%s,%s,'scheduled','postgresql','verified',%s)",(NOW,NOW,NOW))
+            for later, late in ((2*interval,False),(2*interval+timedelta(seconds=1),True)):
+                with self.subTest(late=late):
+                    self.assertIs(monitor.weekly_summary(c,now=NOW+later)['backup_verification_late'],late)
+
+    def test_the_summary_names_the_vault_of_each_problem(self):
+        with self.connect() as c, patch('app.services.source_layout.vault_local_access',return_value=ONLINE):
+            name = c.execute('SELECT name FROM vaults WHERE id=%s',(self.vault_id,)).fetchone()['name']
+            inbox.set_problem(c,key='unreadable',event='file_unreadable',vault_id=self.vault_id,active=True,
+                              params={'path':'a.txt','component':''})
+            summary = monitor.weekly_summary(c,now=NOW)
+        self.assertEqual([problem['vault_name'] for problem in summary['problems']],[name])
+        self.assertEqual([vault['name'] for vault in summary['vaults']],[name])
+
+    def test_the_email_puts_the_details_after_the_message(self):
+        with self.connect() as c:
+            inbox.set_problem(c,key='unreadable',event='file_unreadable',vault_id=self.vault_id,active=True,
+                              params={'path':'a.txt','component':''})
+            smtp = unittest.mock.Mock()
+            inbox.deliver_pending_notifications(c,smtp_client=smtp)
+            listed = inbox.list_in_app_notifications(c,locale='it')
+        sent = str(smtp.send.call_args)
+        self.assertLess(sent.index('FrostVault cannot read a.txt'),sent.index('More details:'))
+        self.assertLess(sent.index('More details:'),sent.index('Until it can be read'))
+        self.assertTrue(listed[0]['details'].startswith('Finché non si può leggere'))
+        self.assertNotIn('Finché',listed[0]['body'])
 
     def test_resolved_catalog_incident_is_read_without_dismissing_open_problems(self):
         from app.services.local_copies import LocalCopies

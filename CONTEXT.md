@@ -27,7 +27,7 @@ _Avoid_: Backup bucket, Vault Bucket
 An optional Governance-mode minimum retention, chosen only when a Vault is
 created, during which no Archive Version of its Vault Bucket can be deleted, not
 even by FrostVault. Deletions that meet it are deferred to the lock's end, never
-failed.
+failed. In the Italian UI it is «Blocco eliminazione».
 _Avoid_: Object Lock compliance, Immutability, WORM
 
 **Retained Version**:

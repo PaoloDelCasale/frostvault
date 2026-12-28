@@ -9362,6 +9362,10 @@
             "type": "string",
             "title": "Body"
           },
+          "details": {
+            "type": "string",
+            "title": "Details"
+          },
           "title_key": {
             "anyOf": [
               {
@@ -9471,6 +9475,7 @@
           "event",
           "title",
           "body",
+          "details",
           "title_key",
           "body_key",
           "message_params",

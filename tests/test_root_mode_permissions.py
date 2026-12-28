@@ -61,9 +61,11 @@ class WriteAccessTests(unittest.TestCase):
         self.assertEqual(raised.exception.message_key, "job.destination_not_writable")
         for locale in ("en", "it"):
             text = translate("job.destination_not_writable", locale=locale, **params)
+            details = translate("job.destination_not_writable.details", locale=locale, **params)
             self.assertIn(str(folder), text)
-            self.assertIn("0755", text)
-            self.assertNotIn("{", text)
+            self.assertIn("0755", details)
+            self.assertIn(params["identity"], details)
+            self.assertNotIn("{", text + details)
 
     def test_writable_folder_passes(self) -> None:
         write_access.require_writable_parent(self.root, self.root / "file.bin")
@@ -253,22 +255,24 @@ class UnreadableProblemDetailTests(unittest.TestCase):
         self.assertEqual(params["mode"], "0700")
         self.assertEqual(params["identity"], f"{os.geteuid()}:{os.getegid()}")
         for locale, words in (("en", "owned by uid"), ("it", "di proprietà di uid")):
-            body = translate("notification.file_unreadable.body", locale=locale, **_localized_params(params, locale))
-            self.assertIn(words, body)
-            self.assertIn("0700", body)
-            self.assertNotIn("{", body)
+            body, details = (translate(f"notification.file_unreadable.{part}", locale=locale,
+                                       **_localized_params(params, locale)) for part in ("body", "details"))
+            self.assertIn("perf2", body)
+            self.assertIn(words, details)
+            self.assertIn("0700", details)
+            self.assertNotIn("{", body + details)
 
-    def test_without_stat_the_body_is_unchanged(self) -> None:
+    def test_without_stat_the_details_name_no_owner(self) -> None:
         connection = MagicMock()
         connection.execute.return_value.fetchone.return_value = {"source_root": "/nonexistent-681"}
         with patch("app.services.problems.set_problem") as set_problem:
             report_problem(connection, event="file_unreadable", vault_id=1, path="hidden/inner")
         params = set_problem.call_args.kwargs["params"]
         self.assertNotIn("owner_uid", params)
-        body = translate("notification.file_unreadable.body", locale="en", **_localized_params(params, "en"))
-        self.assertTrue(body.startswith("Cannot read hidden/inner. "))
+        details = translate("notification.file_unreadable.details", locale="en", **_localized_params(params, "en"))
+        self.assertTrue(details.startswith("Until it can be read"))
         # A row stored before #681 renders without a placeholder either.
-        legacy = translate("notification.file_unreadable.body", locale="it",
+        legacy = translate("notification.file_unreadable.details", locale="it",
                            **_localized_params({"path": "x", "component": ""}, "it"))
         self.assertNotIn("{access}", legacy)
 

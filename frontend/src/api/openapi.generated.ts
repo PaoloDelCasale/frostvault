@@ -3488,6 +3488,8 @@ export interface components {
             title: string;
             /** Body */
             body: string;
+            /** Details */
+            details: string;
             /** Title Key */
             title_key: string | null;
             /** Body Key */

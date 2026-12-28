@@ -126,7 +126,7 @@ class ProblemTextTests(FrostVaultTestCase):
                                               exc=DiskFull("SECRET /dev/shm"), log=False)
             italian = notifications.list_in_app_notifications(connection, locale="it")[0]
             english = notifications.list_in_app_notifications(connection, locale="en")[0]
-        self.assertIn("background_loop (DiskFull, SQLSTATE 53100)", italian["body"])
+        self.assertIn("background_loop (DiskFull, SQLSTATE 53100)", italian["details"])
         self.assertIn("si chiude da solo", italian["body"])
         self.assertIn("closes by itself", english["body"])
         self.assertNotIn("SECRET", str(italian) + str(english))
@@ -142,7 +142,7 @@ class ProblemTextTests(FrostVaultTestCase):
                 params={"component": "cloud"})
             rows = {row["dedupe_key"]: row for row in
                     notifications.list_in_app_notifications(connection, locale="it")}
-        self.assertIn("Una cartella è cambiata mentre la scansione la leggeva", rows["blocked:1:source"]["body"])
+        self.assertIn("Una cartella è cambiata durante la scansione", rows["blocked:1:source"]["body"])
         self.assertNotIn("credenziali", rows["blocked:1:source"]["body"])
         self.assertIn("credenziali cloud", rows["blocked:1:cloud"]["body"])
 

@@ -18,6 +18,11 @@ Uses default labels: needs-triage, needs-info, ready-for-agent, ready-for-human,
 
 Single-context: CONTEXT.md at the repo root; ADRs in docs/adr/. See docs/agents/domain.md.
 
+### Interface texts
+
+Before writing or changing any text the Owner reads (screens, errors,
+notifications, emails), read docs/interface-texts.md.
+
 ## Native / cloud development (PostgreSQL 16)
 
 Python 3.12 FastAPI app ("FrostVault"). Create `.venv/`, install

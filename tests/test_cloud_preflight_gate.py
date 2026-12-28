@@ -179,10 +179,10 @@ class LocalizedRemediationTests(unittest.TestCase):
             self.assertIn('AWS_DEFAULT_REGION', text)
             self.assertNotIn('VAULT_S3_BUCKET', text)
             self.assertNotIn('s3:HeadBucket', text)
-            # The notification body appends ". Jobs remain queued…".
+            # The notification appends a full stop.
             self.assertFalse(text.endswith('.'))
-        self.assertIn(f'the bucket {self.BUCKET} of a Vault does not exist', self.english)
-        self.assertIn(f'il bucket {self.BUCKET} di un Vault non esiste', self.italian)
+        self.assertIn(f'The bucket {self.BUCKET} of a Vault does not exist', self.english)
+        self.assertIn(f'Il bucket {self.BUCKET} di un Vault non esiste', self.italian)
 
     def test_stored_english_remediation_maps_back_to_its_key(self):
         self.assertEqual(gate.remediation_key(self.english), self.key)
@@ -220,7 +220,7 @@ class LocalizedRemediationTests(unittest.TestCase):
                'message_params': params}
         self.assertTrue(notifications._row_notification(row, locale='it')['body'].startswith(self.italian + '. '))
         self.assertTrue(notifications._row_notification(row, locale='en')['body'].startswith(self.english + '. '))
-        summary = notifications.render_weekly_summary({'problems': [{
+        summary = notifications.render_weekly_summary_details({'problems': [{
             'event': row['event'], 'body_key': row['body_key'],
             'message_params': '{"remediation": "%s", "remediation_key": "%s"}' % (self.english, self.key),
         }]}, locale='it')
