@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { apiQueryKeys, readOnMount, vaultApi, type DuplicateCleanupStatus, type MirrorCleanupStatus } from "@/api";
+import { vaultApi, type MirrorCleanupStatus } from "@/api";
 import { FormField, FormInput } from "@/components/FormField";
 import { MinimumStorageNote } from "@/components/MinimumStorageNote";
 import { RetentionLockNote } from "@/components/RetentionLockNote";
@@ -11,32 +11,13 @@ import { useI18n, type MessageParams } from "@/i18n";
 import { errorMessage } from "@/lib/errorMessage";
 import { formatBytes, formatDate, formatDateTime } from "@/lib/format";
 import { GIB, numberFormat, parseAmount, whole } from "./cleanupAmounts";
+import { CLEANUP_API, readCleanup, type CleanupKind, type CleanupState } from "./cleanupApi";
 
-export type CleanupKind = "duplicate" | "mirror";
-type Status = DuplicateCleanupStatus | MirrorCleanupStatus;
-type Update = Parameters<ReturnType<typeof vaultApi>["updateMirrorCleanup"]>[0];
-/** The requests of each cleanup: its own query key, read and update. */
-const API: Record<CleanupKind, {
-  key: (vaultId: number) => readonly unknown[];
-  read: (vaultId: number) => Promise<Status>;
-  update: (vaultId: number, payload: Update) => Promise<Status>;
-}> = {
-  duplicate: {
-    key: apiQueryKeys.duplicateCleanup,
-    read: (vaultId) => vaultApi(vaultId).duplicateCleanup(),
-    update: (vaultId, payload) => vaultApi(vaultId).updateDuplicateCleanup(payload),
-  },
-  mirror: {
-    key: apiQueryKeys.mirrorCleanup,
-    read: (vaultId) => vaultApi(vaultId).mirrorCleanup(),
-    update: (vaultId, payload) => vaultApi(vaultId).updateMirrorCleanup(payload),
-  },
-};
 /** Only Mirror Cleanup has a scope of folders and a cloud life (#771). */
-const scoped = (status: Status | null): MirrorCleanupStatus | null => (status && "folders" in status ? status : null);
+const scoped = (status: CleanupState | null): MirrorCleanupStatus | null => (status && "folders" in status ? status : null);
 
 type Draft = { grace: string; files: string; gib: string; folders: string };
-const draftOf = (status: Status, locale: string): Draft => ({
+const draftOf = (status: CleanupState, locale: string): Draft => ({
   grace: String(status.grace_days), files: numberFormat(locale).format(status.cap_files),
   gib: numberFormat(locale, 2).format(Math.round((status.cap_bytes / GIB) * 100) / 100),
   folders: (scoped(status)?.folders ?? []).join("\n"),
@@ -57,20 +38,22 @@ const foldersOf = (text: string) => text.split("\n").map((line) => line.trim()).
  * cloud life. Turning it on, or making it delete more, asks for a fresh
  * sign-in; turning it off or narrowing it never does.
  */
-export function CleanupPanel({ kind, vaultId, paused, onNotice }: { kind: CleanupKind; vaultId: number; paused?: boolean; onNotice: (message: string, error?: boolean) => void }) {
+export function CleanupPanel({ kind, vaultId, paused, onNotice, onStored }: {
+  kind: CleanupKind; vaultId: number; paused?: boolean; onNotice: (message: string, error?: boolean) => void; onStored: (next: CleanupState) => void;
+}) {
   const { t, locale } = useI18n();
-  const { key, read, update } = API[kind];
+  const { read, update } = CLEANUP_API[kind];
   const text = (key: string, params?: MessageParams) => t(`${kind}_cleanup.${key}`, params);
   const testId = (name: string) => `${kind}-cleanup-${name}`;
-  const [status, setStatus] = useState<Status | null>(null);
+  const [status, setStatus] = useState<CleanupState | null>(null);
   const [draft, setDraft] = useState<Draft>({ grace: "", files: "", gib: "", folders: "" });
   const [busy, setBusy] = useState(false);
   const [enabledSaved, flashEnabledSaved] = useSavedFlash();
   const [minimumSaved, flashMinimumSaved] = useSavedFlash();
   const localeRef = useRef(locale);
   localeRef.current = locale;
-  function accept(next: Status) { setStatus(next); setDraft(draftOf(next, localeRef.current)); }
-  const loaded = useQuery({ queryKey: key(vaultId), queryFn: () => read(vaultId), ...readOnMount });
+  function accept(next: CleanupState) { setStatus(next); setDraft(draftOf(next, localeRef.current)); }
+  const loaded = useQuery(readCleanup(kind, vaultId));
   const loadError = loaded.error ? errorMessage(loaded.error, t) : "";
   useEffect(() => {
     if (loaded.data) accept(loaded.data);
@@ -92,11 +75,11 @@ export function CleanupPanel({ kind, vaultId, paused, onNotice }: { kind: Cleanu
     || capBytes !== Math.round(parseAmount(draftOf(status, locale).gib, locale) * GIB)
     || (scope !== null && folders.join("\n") !== scope.folders.join("\n")));
 
-  async function run(action: () => Promise<Status | void>, done?: () => void) {
+  async function run(action: () => Promise<CleanupState | void>, done?: () => void) {
     setBusy(true);
     try {
       const next = await action();
-      if (next) accept(next);
+      if (next) { accept(next); onStored(next); }
       done?.();
     } catch (error) { onNotice(errorMessage(error, t), true); }
     finally { setBusy(false); }
@@ -161,7 +144,7 @@ export function CleanupPanel({ kind, vaultId, paused, onNotice }: { kind: Cleanu
       })}</p>}
       {life && <p data-testid={testId("cloud-life")}>{text("cloud_life", { days: life.days_after_disappearance, grace: status.grace_days })}
         {life.minimum_days > 0 && life.minimum_until_day !== null && ` ${text(life.beyond_minimum ? "cloud_life_beyond" : "cloud_life_within", {
-          storage_class: life.storage_class, minimum: life.minimum_days, until: life.minimum_until_day,
+          storage_class: t(`storage.${life.storage_class}`), minimum: life.minimum_days, until: life.minimum_until_day,
         })}`}</p>}
     </div>}
     {status?.enabled && <>

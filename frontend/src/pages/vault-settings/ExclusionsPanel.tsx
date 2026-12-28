@@ -38,7 +38,9 @@ function RuleList({ field, rules, busy, onAdd, onRemove }: {
 }
 
 /** «Esclusioni» in the Vault settings: the rules, the fixed noise exclusions and a preview (#754). */
-export function ExclusionsPanel({ vaultId, onNotice }: { vaultId: number; onNotice: (message: string, error?: boolean) => void }) {
+export function ExclusionsPanel({ vaultId, onNotice, onStored }: {
+  vaultId: number; onNotice: (message: string, error?: boolean) => void; onStored: (next: OperationPolicy) => void;
+}) {
   const { t } = useI18n();
   const [policy, setPolicy] = useState<OperationPolicy | null>(null);
   const [busy, setBusy] = useState(false);
@@ -53,14 +55,16 @@ export function ExclusionsPanel({ vaultId, onNotice }: { vaultId: number; onNoti
   async function edit(field: Field, action: "add" | "remove", rule: string): Promise<boolean> {
     setBusy(true);
     try {
-      setPolicy(await vaultApi(vaultId).editGlob({ field, action, glob: rule }));
+      const next = await vaultApi(vaultId).editGlob({ field, action, glob: rule });
+      setPolicy(next);
+      onStored(next);
       setPreview(null);
       onNotice(t(action === "add" ? "exclusions.added" : "exclusions.removed", { rule }));
       return true;
     } catch (error) {
       onNotice(errorMessage(error, t), true);
       // A 409 means the view was stale: show the stored rules again.
-      void vaultApi(vaultId).policy().then(setPolicy).catch(() => undefined);
+      void vaultApi(vaultId).policy().then((next) => { setPolicy(next); onStored(next); }).catch(() => undefined);
       return false;
     } finally { setBusy(false); }
   }
@@ -75,23 +79,19 @@ export function ExclusionsPanel({ vaultId, onNotice }: { vaultId: number; onNoti
     : `${t("exclusions.confirm_remove_exclude", { rule: removing.rule })}${isFolderRule(removing.rule) ? `\n\n${t("exclusions.remove_folder_scan")}` : ""}` : "";
   return <div className="grid gap-5" data-testid="exclusions-panel">
     {loadError && <p role="alert" className="text-sm text-destructive">{loadError}</p>}
-    <div className="grid gap-2 text-sm">
-      <p>{t("exclusions.folder_rule_help")}</p>
-      <p>{t("exclusions.cloud_kept")}</p>
-      <p className="text-muted">{t("exclusions.system_folders")}</p>
-    </div>
+    <p className="text-sm">{t("exclusions.cloud_kept")}</p>
     <section className="grid gap-2" aria-labelledby={`exclude-rules-${vaultId}`}>
-      <h3 id={`exclude-rules-${vaultId}`} className="font-semibold">{t("exclusions.exclude_title")}</h3>
+      <h4 id={`exclude-rules-${vaultId}`} className="font-semibold">{t("exclusions.exclude_title")}</h4>
       {policy && <RuleList field="exclude_globs" rules={policy.exclude_globs ?? []} busy={busy} onAdd={(rule) => edit("exclude_globs", "add", rule)} onRemove={(rule) => setRemoving({ field: "exclude_globs", rule })} />}
     </section>
     <section className="grid gap-2" aria-labelledby={`include-rules-${vaultId}`}>
-      <h3 id={`include-rules-${vaultId}`} className="font-semibold">{t("exclusions.include_title")}</h3>
+      <h4 id={`include-rules-${vaultId}`} className="font-semibold">{t("exclusions.include_title")}</h4>
       <p className="text-sm text-muted">{t("exclusions.include_help")}</p>
       <p className="text-sm text-muted" data-testid="exclusions-order-note">{t("exclusions.order_note")}</p>
       {policy && <RuleList field="include_globs" rules={policy.include_globs ?? []} busy={busy} onAdd={(rule) => edit("include_globs", "add", rule)} onRemove={(rule) => setRemoving({ field: "include_globs", rule })} />}
     </section>
     <section className="grid gap-2" aria-labelledby={`fixed-rules-${vaultId}`}>
-      <h3 id={`fixed-rules-${vaultId}`} className="font-semibold">{t("exclusions.fixed_title")}</h3>
+      <h4 id={`fixed-rules-${vaultId}`} className="font-semibold">{t("exclusions.fixed_title")}</h4>
       <p className="text-sm text-muted">{t("exclusions.fixed_help")}</p>
       <ul className="flex flex-wrap gap-2" data-testid="fixed-rules">{(policy?.fixed_exclude_globs ?? []).map((rule) => <li key={rule} className="rounded-badge border border-line px-3 py-1 text-sm"><code>{rule}</code></li>)}</ul>
     </section>

@@ -26,9 +26,9 @@ const billed = {
   ],
 };
 
-/** The third block of «Spazio e costi nel cloud» (#737), not a section of its own. */
+/** The third block of «Spazio e costi» (#737), not a section of its own. */
 async function block() {
-  const usage = (await screen.findByRole("heading", { name: /Spazio e costi nel cloud|Cloud storage and cost/, level: 2 })).closest("section")!;
+  const usage = (await screen.findByRole("heading", { name: /^(Spazio e costi|Space and costs)$/, level: 3 })).closest("section")!;
   expect(usage).toHaveAttribute("id", "usage");
   return within(usage).findByTestId("cloud-usage-billed");
 }
@@ -64,7 +64,7 @@ describe("Billed Cost on the Vault page", () => {
   it("a Vault on a shared bucket shows no figure, only the way to the installation rows", async () => {
     renderVaultAccess({ fetchImpl: createVaultAccessFetch({ [`GET ${URL}`]: () => jsonResponse({ ...billed, shared: true, vault_bucket: "paolo-archive", periods: [] }) }, { locale: "en" }) });
     const box = await block();
-    expect(await within(box).findByTestId("billed-cost-shared")).toHaveTextContent("installation row on the System page");
+    expect(await within(box).findByTestId("billed-cost-shared")).toHaveTextContent("The bucket’s bill is on the System page.");
     expect(within(box).getByTestId("billed-cost-setup-link")).toHaveAttribute("href", "/system#billing-export");
     expect(within(box).queryByTestId("billed-cost-total")).toBeNull();
   });

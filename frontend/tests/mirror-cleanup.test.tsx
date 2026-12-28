@@ -11,10 +11,11 @@ import { jsonResponse } from "./support/http";
 afterEach(() => { cleanup(); resetApiClientForTests(); });
 
 const URL = "/api/vaults/1/mirror-cleanup";
-const TITLE = "Delete from the cloud the files gone from the server";
+const TITLE = "Files gone from the server";
+const ENABLE = "Delete from the cloud the files gone from the server";
 
 async function mirrorSection() {
-  return (await screen.findByRole("heading", { name: TITLE, level: 2 })).closest("section")!;
+  return (await screen.findByRole("heading", { name: TITLE, level: 3 })).closest("section")!;
 }
 
 // #771: Mirror Cleanup is a per-Vault setting, off by default, beside Duplicate Cleanup.
@@ -32,11 +33,11 @@ describe("Mirror Cleanup settings", () => {
     const section = await mirrorSection();
     expect(section).toHaveAttribute("id", "mirror");
     expect(within(section).getByTestId("mirror-cleanup-warning")).toHaveTextContent(
-      "The cloud will no longer keep the files deleted from the server: it does not protect against accidental deletions.");
-    const toggle = await within(section).findByRole("checkbox", { name: TITLE });
+      "The cloud will no longer protect you from accidental deletions.");
+    const toggle = await within(section).findByRole("checkbox", { name: ENABLE });
     await waitFor(() => expect(toggle).toBeEnabled());
     expect(toggle).not.toBeChecked();
-    expect(within(section).getByText(/Off: files deleted from the server stay in the cloud/)).toBeInTheDocument();
+    expect(within(section).getByText(/While it is off, files deleted from the server stay in the cloud/)).toBeInTheDocument();
     expect(within(section).getByTestId("mirror-cleanup-scope")).toHaveTextContent("Scope: the whole Vault.");
     expect(within(section).queryByRole("button", { name: "Save settings" })).toBeNull();
 
@@ -86,15 +87,15 @@ describe("Mirror Cleanup settings", () => {
         cloud_life: { days_after_disappearance: 14, storage_class: "GLACIER_IR", class_from_day: 0, minimum_days: 90, minimum_until_day: 90, beyond_minimum: false } }),
     }) });
     const life = await screen.findByTestId("mirror-cleanup-cloud-life");
-    expect(life).toHaveTextContent("plus 14 days after it disappears (7 of wait and 7 of cancellable delay)");
-    expect(life).toHaveTextContent("the file is in GLACIER_IR at that age, which bills at least 90 days anyway: deleting it before day 90 saves nothing.");
+    expect(life).toHaveTextContent("A file leaves the cloud 14 days after it disappears: 7 of wait, then 7 in which you can cancel.");
+    expect(life).toHaveTextContent("it is in Glacier Instant, billed for at least 90 days: deleting it before day 90 saves nothing.");
   });
 
   it("has no minimum note when the plan keeps the file in Standard", async () => {
     renderVaultAccess();
     const life = await screen.findByTestId("mirror-cleanup-cloud-life");
-    expect(life).toHaveTextContent("plus 14 days");
-    expect(life).not.toHaveTextContent("bills at least");
+    expect(life).toHaveTextContent("14 days after it disappears");
+    expect(life).not.toHaveTextContent("billed for at least");
   });
 
   it("shows the last run and a pending deletion that can be cancelled", async () => {
@@ -128,13 +129,13 @@ describe("Mirror Cleanup settings", () => {
       "GET /api/general/vaults": () => jsonResponse({ items: [{ id: 1, name: "Test Archive", lifecycle: "tombstone", paused: false, source_root: "/sources/x" }] }),
     }) });
     await screen.findByRole("heading", { name: "Protection", level: 2 });
-    await waitFor(() => expect(screen.queryByRole("heading", { name: TITLE, level: 2 })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("heading", { name: TITLE, level: 3 })).toBeNull());
   });
 
   it("names every message in both languages", () => {
     for (const locale of ["en", "it"] as const) {
       const messages = loadCatalog(locale);
-      for (const key of ["title", "summary", "warning", "enable", "off_hint", "reauth_hint", "how", "only_copy", "grace_days", "grace_help",
+      for (const key of ["title", "summary", "warning", "enable", "off_hint", "reauth_hint", "summary.details", "grace_days", "grace_help",
         "cap_files", "cap_gib", "cap_help", "folders", "folders_help", "folders_whole", "folders_some", "save", "saved",
         "never_run", "last_run", "next_run", "outcome.scheduled_one", "outcome.scheduled_other", "outcome.none",
         "outcome.capped_one", "outcome.capped_other", "outcome.skipped", "outcome.none_waiting_one", "outcome.none_waiting_other",
@@ -146,7 +147,7 @@ describe("Mirror Cleanup settings", () => {
       }
     }
     expect(loadCatalog("it")["mirror_cleanup.warning"]).toBe(
-      "Il cloud non conserverà più i file eliminati dal server: non protegge da cancellazioni accidentali. Adatto a copie che sono già backup, non a dati originali.");
+      "Il cloud non ti proteggerà più dalle cancellazioni accidentali. Usala per copie che sono già backup, non per gli originali.");
   });
 
   it("links a scheduled notice to the settings and a capped Problem to the Cloud-only files", () => {

@@ -26,14 +26,16 @@ describe("settings save model", () => {
         return jsonResponse({ ...defaultPolicy, ...body });
       },
     }) });
-    const toggle = await screen.findByRole("checkbox", { name: "Enable automatic upload for this Vault" });
+    const toggle = await screen.findByRole("checkbox", { name: "Upload new files automatically" });
     await waitFor(() => expect(toggle).toBeEnabled());
-    const protection = screen.getByRole("region", { name: "Protection" });
+    const protection = screen.getByRole("region", { name: "Automatic upload" });
     expect(within(protection).getByTestId("saved-indicator")).toBeEmptyDOMElement();
     await user.click(toggle);
     await waitFor(() => expect(updates).toEqual([{ auto_upload: false }]));
     expect(await within(protection).findByTestId("saved-indicator")).toHaveTextContent("Saved");
     expect(within(protection).getByTestId("auto-upload-off-hint")).toBeInTheDocument();
+    expect(within(protection).getByTestId("setting-state-protection")).toHaveTextContent("Off");
+    expect(within(protection).getByTestId("setting-state-protection")).toHaveAttribute("data-attention", "true");
     expect(screen.queryByText(/Automatic upload turned/)).toBeNull();
   });
 
@@ -42,7 +44,7 @@ describe("settings save model", () => {
     renderVaultAccess({ fetchImpl: createVaultAccessFetch({
       "GET /api/vaults/1/lifecycle": () => jsonResponse({ ...defaultLifecycle, profile: defaultLifecycle.guided_profiles.economical }),
     }) });
-    await user.click(await screen.findByText("Show plan and moves", { exact: true }));
+    await user.click(await screen.findByRole("heading", { name: "Storage plan", level: 3 }));
     const save = await screen.findByRole("button", { name: "Save plan" });
     expect(save).toBeDisabled();
     await user.click(screen.getByRole("combobox", { name: "Storage plan" }));

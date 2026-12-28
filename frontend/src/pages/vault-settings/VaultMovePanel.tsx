@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { apiQueryKeys, readOnMount, vaultApi, type VaultMovePreview } from "@/api";
 import { MenuSelect } from "@/components/MenuSelect";
+import { MoreDetails } from "@/components/MoreDetails";
 import { ActiveOperations } from "@/components/ActiveOperations";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
@@ -60,7 +61,7 @@ export function VaultMovePanel({ vaultId, onNotice }: { vaultId: number; onNotic
     } finally { setBusy(false); }
   }
   return <section className="mt-5 grid gap-3 border-t border-line pt-4" data-panel="vault-move">
-    <h3 className="font-bold">{t("move.title")}</h3>
+    <h4 className="font-bold">{t("move.title")}</h4>
     <p className="text-sm text-muted">{t("move.help")}</p>
     {preview && preview.targets.some((item) => item.eligible_count > 0) ? <>
       <MenuSelect label={t("move.target")} value={target} disabled={busy}
@@ -70,15 +71,19 @@ export function VaultMovePanel({ vaultId, onNotice }: { vaultId: number; onNotic
         <div className="grid gap-1" data-testid="vault-move-estimate">
           <p className="text-sm"><strong className="text-base">{t("move.estimate_monthly", { monthly: approximately(formatEur(estimate.estimated_monthly_eur, locale)) })}</strong>{" "}
             {t("move.estimate_scope", { count: estimate.eligible_count, size: formatBytes(estimate.total_bytes, locale) })}</p>
-          <p className="text-sm text-muted">{t("move.estimate_pricing", { retrieval: formatEur(estimate.estimated_retrieval_eur, locale), region: estimate.region, date: formatDate(estimate.pricing_effective_at, locale) })}</p>
+          <p className="text-sm text-muted">{t("move.estimate_retrieval", { retrieval: formatEur(estimate.estimated_retrieval_eur, locale) })}</p>
         </div>
-        <p className="text-sm text-muted">{t("move.exclusions")}</p>
         <p className="text-sm">{t("move.minimum", { days: estimate.minimum_days })}</p>
         {Object.entries(estimate.skipped).map(([reason, count]) => <p className="text-sm text-muted" key={reason}>{t(`move.skip_${reason}`, { count })}</p>)}
       </>}
+      <MoreDetails label={t("ui.more_details")} testId="vault-move-details">{[t("move.help.details"), ...(estimate ? [t("move.minimum.details"),
+        t("move.estimate_retrieval.details", { region: estimate.region, date: formatDate(estimate.pricing_effective_at, locale) })] : [])].join("\n")}</MoreDetails>
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={acknowledged} disabled={busy} onChange={(event) => setAcknowledged(event.target.checked)} />{t("move.acknowledge")}</label>
       <Button type="button" variant="primary" disabled={busy || !acknowledged || !estimate?.eligible_count} className="w-fit" onClick={() => void move()}>{t("move.start")}</Button>
-    </> : preview ? <p className="text-sm text-muted">{t("move.unavailable")}</p>
+    </> : preview ? <div className="grid gap-1">
+      <p className="text-sm text-muted">{t("move.unavailable")}</p>
+      <MoreDetails label={t("ui.more_details")}>{t("move.unavailable.details")}</MoreDetails>
+    </div>
       : previewError ? <p role="status" className="text-sm text-muted" data-testid="vault-move-preview-unavailable">{t("move.preview_unavailable", { detail: previewError })}</p>
       : !error && <p role="status">{t("ui.loading")}</p>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

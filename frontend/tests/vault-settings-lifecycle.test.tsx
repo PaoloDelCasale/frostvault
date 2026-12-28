@@ -8,7 +8,7 @@ import { jsonResponse } from "./support/http";
 
 afterEach(() => { cleanup(); resetApiClientForTests(); });
 
-describe("Vault storage plan in its collapsed section", () => {
+describe("Vault storage plan in its settings row", () => {
   it("offers five explained presets plus custom and saves one whole-Vault plan", async () => {
     const user = userEvent.setup();
     let payload: unknown;
@@ -19,13 +19,17 @@ describe("Vault storage plan in its collapsed section", () => {
       },
     });
     renderVaultAccess({ fetchImpl });
-    await user.click(await screen.findByText("Show plan and moves", { exact: true }));
+    await user.click(await screen.findByRole("heading", { name: "Storage plan", level: 3 }));
     await user.click(await screen.findByRole("combobox", { name: "Storage plan" }));
     expect(within(screen.getByRole("listbox")).getAllByRole("option")).toHaveLength(6);
     await user.click(screen.getByRole("option", { name: /Economical instant access/ }));
-    expect(screen.getByText(/Standard-IA at day 30, Glacier Instant Retrieval at day 90:/, { selector: "p" })).toBeInTheDocument();
+    expect(screen.getByTestId("storage-plan-help")).toHaveTextContent("Immediate access and cheaper storage. Reading files has a cost.");
+    expect(screen.getByTestId("storage-plan-details")).toHaveTextContent("Standard-IA from day 30, Glacier Instant Retrieval from day 90.");
+    expect(screen.getByTestId("setting-state-plan")).toHaveTextContent("Always accessible");
     await user.click(screen.getByRole("button", { name: "Save plan" }));
     await waitFor(() => expect(payload).toEqual({ guided_profile: "economical" }));
+    // The row shows the plan just stored, without reading it again.
+    await waitFor(() => expect(screen.getByTestId("setting-state-plan")).toHaveTextContent("Economical instant access"));
     expect(screen.queryByLabelText(/folder path/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/noncurrent transitions/i)).not.toBeInTheDocument();
   });
@@ -40,17 +44,17 @@ describe("Vault storage plan in its collapsed section", () => {
       },
     });
     renderVaultAccess({ fetchImpl });
-    await user.click(await screen.findByText("Show plan and moves", { exact: true }));
+    await user.click(await screen.findByRole("heading", { name: "Storage plan", level: 3 }));
     await user.click(await screen.findByRole("combobox", { name: "Storage plan" }));
     await user.click(screen.getByRole("option", { name: /^Custom/ }));
     await user.click(screen.getByRole("button", { name: "Add transition" }));
     await user.click(screen.getByRole("button", { name: "Save plan" }));
-    expect(screen.getByRole("alert")).toHaveTextContent("Use increasing nonnegative whole days");
+    expect(screen.getByRole("alert")).toHaveTextContent("These steps are not valid: days must increase");
     expect(payload).toBeUndefined();
     await user.type(screen.getByLabelText("After N days"), "1");
     await user.click(screen.getByRole("button", { name: "Save plan" }));
     await waitFor(() => expect(payload).toEqual({ profile: { transitions: [{ days: 1, storage_class: "DEEP_ARCHIVE" }] } }));
-    expect(await screen.findByText(/Plan saved; cloud synchronization is pending/)).toBeInTheDocument();
+    expect(await screen.findByText(/Plan saved\. AWS has not received it yet/)).toBeInTheDocument();
   });
 
   it("validates object age, supported waterfall and source residence, not absolute archive minima", () => {
@@ -75,7 +79,7 @@ describe("Vault storage plan in its collapsed section", () => {
         expect(messages[`folder_settings.plan_${name}`]).toBeTruthy();
         expect(messages[`folder_settings.plan_${name}_help`]).toBeTruthy();
       }
-      expect(messages["folder_settings.plan_caveats"]).toContain("128 KB");
+      expect(messages["folder_settings.plan_caveats.details"]).toContain("128 KB");
       expect(Object.keys(messages).some((key) => /lifecycle_pin|lifecycle_override|noncurrent_rules|storage_class_confirm/.test(key))).toBe(false);
     }
   });

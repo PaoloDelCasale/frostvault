@@ -38,7 +38,7 @@ describe("VaultSettingsPanel — per-Vault local release", () => {
     expect(within(period).getAllByRole("option").map((option) => option.textContent)).toEqual(["3 months", "6 months", "1 year", "2 years"]);
     expect(screen.queryByRole("spinbutton")).not.toBeInTheDocument();
     await user.click(toggle);
-    await user.click(screen.getByRole("button", { name: /save local copy retention/i }));
+    await user.click(screen.getByRole("button", { name: /save period/i }));
     await waitFor(() => expect(updates).toEqual([{ local_release_after_days: 180 }]));
   });
 
@@ -47,7 +47,7 @@ describe("VaultSettingsPanel — per-Vault local release", () => {
     const updates = setup(days === 180 ? 90 : 180);
     await screen.findByText(/local copy retention loaded/i);
     await user.selectOptions(screen.getByRole("combobox", { name: /^free local space after/i }), String(days));
-    await user.click(screen.getByRole("button", { name: /save local copy retention/i }));
+    await user.click(screen.getByRole("button", { name: /save period/i }));
     await waitFor(() => expect(updates).toEqual([{ local_release_after_days: days }]));
   });
 
@@ -56,7 +56,7 @@ describe("VaultSettingsPanel — per-Vault local release", () => {
     const updates = setup(730);
     await screen.findByText(/local copy retention loaded/i);
     await user.click(screen.getByLabelText(/free local space automatically/i));
-    await user.click(screen.getByRole("button", { name: /save local copy retention/i }));
+    await user.click(screen.getByRole("button", { name: /save period/i }));
     await waitFor(() => expect(updates).toEqual([{ local_release_after_days: null }]));
   });
 });

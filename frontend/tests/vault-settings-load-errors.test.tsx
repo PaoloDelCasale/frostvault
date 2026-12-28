@@ -16,6 +16,8 @@ describe("Settings panels show loading errors inline (#656)", () => {
     renderVaultAccess({ fetchImpl });
     const panel = await screen.findByTestId("vault-settings");
     await waitFor(() => expect(within(panel).getAllByRole("alert").length).toBeGreaterThanOrEqual(3));
+    // The closed rows say that something is wrong, too.
+    expect(screen.getByTestId("setting-state-protection")).toHaveTextContent("Not available");
     for (const alert of screen.getAllByRole("alert")) {
       expect(panel).toContainElement(alert);
       expect(alert).toHaveTextContent("Policy unavailable");

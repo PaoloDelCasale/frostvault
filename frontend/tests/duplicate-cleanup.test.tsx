@@ -24,17 +24,19 @@ describe("Automatic Duplicate Cleanup settings", () => {
         return jsonResponse({ ...defaultDuplicateCleanup, ...body });
       },
     }) });
-    const section = (await screen.findByRole("heading", { name: "Cloud duplicates", level: 2 })).closest("section")!;
+    const section = (await screen.findByRole("heading", { name: "Cloud duplicates", level: 3 })).closest("section")!;
     expect(section).toHaveAttribute("id", "duplicates");
     const toggle = await within(section).findByRole("checkbox", { name: "Automatically delete duplicates from the cloud" });
     await waitFor(() => expect(toggle).toBeEnabled());
     expect(toggle).not.toBeChecked();
-    expect(within(section).getByText(/Off: duplicates stay in the cloud/)).toBeInTheDocument();
+    expect(within(section).getByTestId("setting-state-duplicates")).toHaveTextContent("Off");
+    expect(within(section).getByText(/While it is off, duplicates stay in the cloud/)).toBeInTheDocument();
     expect(within(section).queryByRole("button", { name: "Save wait and caps" })).toBeNull();
 
     await user.click(toggle);
     await waitFor(() => expect(updates).toEqual([{ enabled: true }]));
     expect(toggle).toBeChecked();
+    expect(within(section).getByTestId("setting-state-duplicates")).toHaveTextContent("After 7 days");
     expect((await within(section).findAllByTestId("saved-indicator"))[0]).toHaveTextContent("Saved");
     expect(within(section).getByLabelText("Wait before a file counts as a duplicate (days)")).toHaveValue("7");
     expect(within(section).getByLabelText("File cap per run")).toHaveValue("5,000");
@@ -161,7 +163,7 @@ describe("Automatic Duplicate Cleanup settings", () => {
   });
 
   // #729 review: duplicates never seen on the server are counted apart and never deleted automatically.
-  it("counts the duplicates never seen on the server apart and points to «Delete from cloud»", async () => {
+  it("counts the duplicates never seen on the server apart and leaves them to the Owner", async () => {
     renderVaultAccess({ fetchImpl: createVaultAccessFetch({
       [`GET ${URL}`]: () => jsonResponse({
         ...defaultDuplicateCleanup, enabled: true, last_run_at: "2026-11-16T23:46:00Z", next_run_at: "2026-11-17T23:46:00Z",
@@ -172,7 +174,7 @@ describe("Automatic Duplicate Cleanup settings", () => {
     }) });
     expect(await screen.findByTestId("duplicate-cleanup-current")).toHaveTextContent("Cloud duplicates now: 2 (2.0 KiB).");
     expect(screen.getByTestId("duplicate-cleanup-unseen")).toHaveTextContent(
-      "2 duplicates (2.0 KiB) never seen on the server: the automatic cleanup does not delete them. You can delete them yourself with «Delete from cloud» and «Only Cloud Duplicates».");
+      "2 duplicates (2.0 KiB) were never seen on the server. Only you can delete them, from the files.");
     expect(screen.queryByTestId("duplicate-cleanup-waiting")).toBeNull();
     expect(screen.queryByTestId("duplicate-cleanup-ready")).toBeNull();
     const lastRun = screen.getByTestId("duplicate-cleanup-last-run");
@@ -185,7 +187,7 @@ describe("Automatic Duplicate Cleanup settings", () => {
       [`GET ${URL}`]: () => jsonResponse({ ...defaultDuplicateCleanup, current: { count: 1, bytes: 1024 }, unseen: { count: 1, bytes: 1024 } }),
     }, { locale: "it" }) });
     expect(await screen.findByTestId("duplicate-cleanup-unseen")).toHaveTextContent(
-      "1 doppione (1,0 KiB) mai visto sul server: la pulizia automatica non lo elimina. Puoi eliminarlo tu con «Elimina dal cloud» e «Solo doppioni».");
+      "1 doppione (1,0 KiB) non è mai stato visto sul server. Puoi eliminarlo solo tu, dai file.");
   });
 
   it("writes and reads the caps with the Italian digit grouping", async () => {
@@ -275,13 +277,13 @@ describe("Automatic Duplicate Cleanup settings", () => {
       "GET /api/general/vaults": () => jsonResponse({ items: [{ id: 1, name: "Test Archive", lifecycle: "tombstone", paused: false, source_root: "/sources/x" }] }),
     }) });
     await screen.findByRole("heading", { name: "Protection", level: 2 });
-    await waitFor(() => expect(screen.queryByRole("heading", { name: "Cloud duplicates", level: 2 })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Cloud duplicates", level: 3 })).toBeNull());
   });
 
   it("names every message in both languages", () => {
     for (const locale of ["en", "it"] as const) {
       const messages = loadCatalog(locale);
-      for (const key of ["title", "summary", "enable", "off_hint", "how", "never_only_cloud", "save", "pending_one", "pending_other",
+      for (const key of ["title", "summary", "enable", "off_hint", "summary.details", "save", "pending_one", "pending_other",
         "current_none", "current_one", "current_other", "current_unknown", "waiting_one", "waiting_other", "ready_one", "ready_other",
         "totals_one", "totals_other", "outcome.none_waiting_one", "outcome.none_waiting_other",
         "unseen_one", "unseen_other", "outcome.none_unseen_one", "outcome.none_unseen_other",

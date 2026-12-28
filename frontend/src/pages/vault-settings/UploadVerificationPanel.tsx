@@ -9,7 +9,9 @@ type VerificationChoice = "inherit" | "s3_checksum" | "read_back";
 const choiceOf = (policy: OperationPolicy | null): VerificationChoice => policy?.upload_verification ?? "inherit";
 
 /** A field, not a switch: the choice is saved with «Salva», enabled only for a change (#658). */
-export function UploadVerificationPanel({ vaultId, onNotice }: { vaultId: number; onNotice: (message: string, error?: boolean) => void }) {
+export function UploadVerificationPanel({ vaultId, onNotice, onStored }: {
+  vaultId: number; onNotice: (message: string, error?: boolean) => void; onStored: (next: OperationPolicy) => void;
+}) {
   const { t } = useI18n();
   const [policy, setPolicy] = useState<OperationPolicy | null>(null);
   const [choice, setChoice] = useState<VerificationChoice>("inherit");
@@ -27,7 +29,7 @@ export function UploadVerificationPanel({ vaultId, onNotice }: { vaultId: number
     setBusy(true);
     try {
       const next = await vaultApi(vaultId).updatePolicy({ upload_verification: choice === "inherit" ? null : choice });
-      setPolicy(next); setChoice(choiceOf(next));
+      setPolicy(next); setChoice(choiceOf(next)); onStored(next);
       onNotice(t("settings.verification_saved"));
     } catch (error) { onNotice(errorMessage(error, t), true); }
     finally { setBusy(false); }
@@ -43,7 +45,7 @@ export function UploadVerificationPanel({ vaultId, onNotice }: { vaultId: number
       </select>
     </label>
     <p className="text-sm text-muted">{t("verification.global")}: {policy?.global_upload_verification ? t(`verification.${policy.global_upload_verification}`) : "—"}</p>
-    <p className="text-sm text-muted">{t("verification.effective")}: {policy?.effective_upload_verification ? t(`verification.${policy.effective_upload_verification}`) : "—"}</p>
+    {choice === "read_back" && <p className="text-sm">{t("verification.egress")}</p>}
     <Button type="button" variant={dirty ? "primary" : "secondary"} className="min-h-11 w-full sm:w-fit sm:justify-self-start" disabled={busy || !dirty} onClick={() => void save()}>
       {t("settings.verification_save")}
     </Button>

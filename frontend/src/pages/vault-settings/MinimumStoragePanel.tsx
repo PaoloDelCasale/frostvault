@@ -42,7 +42,7 @@ export function MinimumStoragePanel({ vaultId }: { vaultId: number }) {
         ? t("minimum_storage.remaining_cost", { cost: money(summary.remaining_cost) })
         : t("minimum_storage.no_remaining")}</p>
       {(summary.releases ?? []).length > 0 && <div className="grid gap-1">
-        <h3 className="font-semibold">{t("minimum_storage.releases_title")}</h3>
+        <h4 className="font-semibold">{t("minimum_storage.releases_title")}</h4>
         <ul className="grid gap-0.5" data-testid="minimum-storage-releases">
           {(summary.releases ?? []).map((release) => <li key={release.month} className="tabular-nums">
             {t("minimum_storage.release", { month: formatMonth(release.month, locale), amount: amount(release.count, release.bytes) })}

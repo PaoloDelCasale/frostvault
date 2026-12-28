@@ -22,23 +22,26 @@ describe("Vault-wide Move now in the storage plan section", () => {
         return jsonResponse({ ...estimate, group_id: "g", job_ids: [1, 2], item_count: 2 });
       },
     }) });
-    await user.click(await screen.findByText("Show plan and moves", { exact: true }));
+    await user.click(await screen.findByRole("heading", { name: "Storage plan", level: 3 }));
     const start = await screen.findByRole("button", { name: "Move now in background" });
     expect(start).toBeDisabled();
-    expect(screen.getByText(/destination bills at least 180 days/)).toBeInTheDocument();
+    expect(screen.getByText(/AWS bills at least 180 days\.$/)).toBeInTheDocument();
     const summary = screen.getByTestId("vault-move-estimate");
     expect(within(summary).getByText("< €0.01/month").tagName).toBe("STRONG");
     expect(summary).toHaveTextContent("storage for 2 files (4.0 KiB)");
-    expect(summary).toHaveTextContent("Source retrieval < €0.01. AWS list prices for eu-west-1, published Nov 1, 2026");
+    expect(summary).toHaveTextContent("Reading the current copies: < €0.01. It is an estimate, not a bill.");
+    const details = screen.getByTestId("vault-move-details");
+    expect(details).not.toHaveAttribute("open");
+    expect(details).toHaveTextContent("AWS list prices for eu-west-1, published Nov 1, 2026");
     expect(screen.getByText(/3 skipped: already equal or colder/)).toBeInTheDocument();
     expect(screen.getByText(/exact cold source version must be explicitly recovered/)).toBeInTheDocument();
     await user.click(screen.getByRole("combobox", { name: "Move eligible files to" }));
     expect(within(screen.getByRole("listbox")).getAllByRole("option")).toHaveLength(1);
     await user.keyboard("{Escape}");
-    await user.click(screen.getByRole("checkbox", { name: /I understand the estimated costs/ }));
+    await user.click(screen.getByRole("checkbox", { name: /I accept the estimated cost/ }));
     await user.click(start);
     await waitFor(() => expect(payload).toEqual({ target_class: "DEEP_ARCHIVE", acknowledge_costs: true }));
-    expect(await screen.findByText(/2 move Jobs queued/)).toBeInTheDocument();
+    expect(await screen.findByText(/2 moves queued/)).toBeInTheDocument();
   });
 
   it("leads with the formatted monthly cost and keeps pricing details on a secondary line", async () => {
@@ -48,11 +51,12 @@ describe("Vault-wide Move now in the storage plan section", () => {
     renderVaultAccess({ fetchImpl: createVaultAccessFetch({
       "GET /api/vaults/1/move": () => jsonResponse({ vault_id: 1, targets: [ia] }),
     }) });
-    await user.click(await screen.findByText("Show plan and moves", { exact: true }));
+    await user.click(await screen.findByRole("heading", { name: "Storage plan", level: 3 }));
     const summary = await screen.findByTestId("vault-move-estimate");
     expect(within(summary).getByText("≈ €0.27/month").tagName).toBe("STRONG");
     expect(summary).toHaveTextContent("storage for 593 files (20.6 GiB)");
-    expect(summary).toHaveTextContent("Source retrieval €0.00. AWS list prices for eu-west-1, published Oct 15, 2026 (USD used 1:1 as EUR).");
+    expect(summary).toHaveTextContent("Reading the current copies: €0.00.");
+    expect(screen.getByTestId("vault-move-details")).toHaveTextContent("AWS list prices for eu-west-1, published Oct 15, 2026, with dollars counted as euros.");
     expect(summary).not.toHaveTextContent("22172592158");
     expect(summary).not.toHaveTextContent("0.270513");
     expect(summary).not.toHaveTextContent("2026-10-15T");
@@ -65,17 +69,17 @@ describe("Vault-wide Move now in the storage plan section", () => {
     renderVaultAccess({ fetchImpl: createVaultAccessFetch({
       "GET /api/vaults/1/move": () => jsonResponse({ vault_id: 1, targets: [ia] }),
     }, { locale: "it" }) });
-    await user.click(await screen.findByText(loadCatalog("it")["settings.plan_open"], { exact: true }));
+    await user.click(await screen.findByRole("heading", { name: "Piano di archiviazione", level: 3 }));
     const summary = await screen.findByTestId("vault-move-estimate");
     expect(within(summary).getByText(/^≈ 0,27\s€\/mese$/).tagName).toBe("STRONG");
     expect(summary).toHaveTextContent(/di archiviazione per 12\.593 file \(20,6 GiB\)/);
-    expect(summary).toHaveTextContent(/Lettura dalla sorgente < 0,01\s€\./);
-    expect(summary).toHaveTextContent("pubblicato il 15 ott 2026");
+    expect(summary).toHaveTextContent(/Lettura delle copie attuali: < 0,01\s€\./);
+    expect(screen.getByTestId("vault-move-details")).toHaveTextContent("pubblicato il 15 ott 2026");
   });
 
   it("has no class picker or action for Standard or a Vault with no eligible copies", async () => {
     renderVaultAccess();
-    expect(await screen.findByText(/Standard has no move action/)).toBeInTheDocument();
+    expect(await screen.findByText(/Nothing can be moved to a colder class now/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Move now in background" })).not.toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: "Move eligible files to" })).not.toBeInTheDocument();
   });
@@ -86,8 +90,8 @@ describe("Vault-wide Move now in the storage plan section", () => {
       "GET /api/vaults/1/move": () => jsonResponse({ vault_id: 1, targets: [estimate] }),
       "POST /api/vaults/1/move": () => jsonResponse({ detail: "No eligible files: pending work" }, 409),
     }) });
-    await user.click(await screen.findByText("Show plan and moves", { exact: true }));
-    await user.click(await screen.findByRole("checkbox", { name: /I understand the estimated costs/ }));
+    await user.click(await screen.findByRole("heading", { name: "Storage plan", level: 3 }));
+    await user.click(await screen.findByRole("checkbox", { name: /I accept the estimated cost/ }));
     await user.click(screen.getByRole("button", { name: "Move now in background" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("No eligible files: pending work");
   });
@@ -97,7 +101,7 @@ describe("Vault-wide Move now in the storage plan section", () => {
     renderVaultAccess({ fetchImpl: createVaultAccessFetch({
       "GET /api/vaults/1/move": () => jsonResponse({ detail: "Internal Server Error" }, 500),
     }) });
-    await user.click(await screen.findByText("Show plan and moves", { exact: true }));
+    await user.click(await screen.findByRole("heading", { name: "Storage plan", level: 3 }));
     const notice = await screen.findByTestId("vault-move-preview-unavailable");
     expect(notice).toHaveTextContent(/^Move preview unavailable\. /);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -115,10 +119,10 @@ describe("Vault-wide Move now in the storage plan section", () => {
         : jsonResponse({ detail: "Internal Server Error" }, 500)),
       "POST /api/vaults/1/move": () => jsonResponse({ ...estimate, group_id: "g", job_ids: [1, 2], item_count: 2 }),
     }) });
-    await user.click(await screen.findByText("Show plan and moves", { exact: true }));
-    await user.click(await screen.findByRole("checkbox", { name: /I understand the estimated costs/ }));
+    await user.click(await screen.findByRole("heading", { name: "Storage plan", level: 3 }));
+    await user.click(await screen.findByRole("checkbox", { name: /I accept the estimated cost/ }));
     await user.click(screen.getByRole("button", { name: "Move now in background" }));
-    expect(await screen.findByText(/2 move Jobs queued/)).toBeInTheDocument();
+    expect(await screen.findByText(/2 moves queued/)).toBeInTheDocument();
     expect(await screen.findByTestId("vault-move-preview-unavailable")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
@@ -128,7 +132,7 @@ describe("Vault-wide Move now in the storage plan section", () => {
       const messages = loadCatalog(locale);
       expect(messages["move.title"]).toBeTruthy();
       expect(messages["move.minimum"]).toContain("{days}");
-      expect(messages["move.exclusions"]).toBeTruthy();
+      expect(messages["move.estimate_retrieval.details"]).toBeTruthy();
       expect(messages["move.help"]).toBeTruthy();
       expect(messages["move.preview_unavailable"]).toContain("{detail}");
     }

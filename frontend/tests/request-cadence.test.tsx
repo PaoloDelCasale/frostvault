@@ -102,7 +102,7 @@ describe("request cadence (#800)", () => {
     ]);
 
     calls.length = 0;
-    const minimum = screen.getByText("Show the summary").closest("details")!;
+    const minimum = screen.getByRole("heading", { name: "Minimum duration", level: 3 }).closest("details")!;
     minimum.open = true;
     fireEvent(minimum, new Event("toggle"));
     await screen.findByTestId("minimum-storage");
