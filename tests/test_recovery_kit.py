@@ -118,7 +118,7 @@ class RecoveryKitTests(unittest.TestCase):
         with self.assertRaises(recovery_kit.RecoveryKitUnavailable) as caught:
             recovery_kit.build_recovery_kit(configured, bucket=None)
         self.assertIn("keep the previous kit", str(caught.exception))
-        self.assertIn("in the bucket it names", str(caught.exception))
+        self.assertIn("it opens the earlier backups", str(caught.exception))
         self.assertNotIn("VAULT_S3_BUCKET", str(caught.exception))
         # A backup in another bucket (the shared one, or a previous System Bucket) does not count.
         backups.append("shared-bucket")

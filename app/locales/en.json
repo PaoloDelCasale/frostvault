@@ -1349,7 +1349,7 @@
   "api.cloud_deletion.cloud_only_required": "Only Cloud-only files can be deleted from the cloud",
   "api.cloud_deletion.pending_cleanup": "Selected file has pending cloud cleanup",
   "api.cloud_deletion.exact_version_required": "An exact cloud VersionId in this Vault is required",
-  "api.recovery_kit.no_backup": "The Recovery Kit is available after the first successful metadata backup. Until then keep the previous kit",
+  "api.recovery_kit.no_backup": "The Recovery Kit is available after the first backup in the System Bucket. Until then keep the previous kit: it opens the earlier backups",
   "api.recovery_kit.master_key": "Recovery Kit requires a valid ARCHIVE_MASTER_KEY",
   "api.recovery_kit.fingerprint_changed": "Recovery Kit fingerprint changed; download the current kit",
   "api.vault_move.not_ready": "Vault must be protected and reconnect must be complete",
