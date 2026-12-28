@@ -149,7 +149,7 @@ class ShortSummaryTests(unittest.TestCase):
         data = self.summary(open_problems=1, problems=[self.problem()])
         lines = inbox.render_weekly_summary(data, locale='it').splitlines()
         self.assertEqual(lines[0], 'C’è qualcosa da controllare.')
-        self.assertTrue(lines[1].startswith('• Foto: '), lines[1])
+        self.assertEqual(lines[1], '• Foto: percorso non leggibile')
         # What to do and why are in the details.
         self.assertIn('a.txt', inbox.render_weekly_summary_details(data, locale='it'))
 

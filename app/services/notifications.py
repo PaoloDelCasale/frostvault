@@ -8,6 +8,7 @@ open/resolved state independent of reading.
 from __future__ import annotations
 
 import json
+import re
 import logging
 import smtplib
 import ssl
@@ -184,8 +185,10 @@ def _summary_problem_title(problem: Mapping[str, Any], locale: str | None) -> st
     key = str(problem.get("body_key") or "").removesuffix(".body") + ".title"
     title = (translate(key, locale=locale, **_localized_params(_message_params(problem), locale))
              if has_message(key, "en") else str(problem.get("event") or ""))
+    # The summary already says these are Problems.
+    title = re.sub(r"^Problema?: ", "", title)
     if problem.get("vault_id") is None:
-        return title
+        return title[:1].upper() + title[1:]
     return translate("notification.weekly_summary.problem", locale=locale,
                      vault=_summary_vault_name(problem, locale), title=title)
 
