@@ -75,7 +75,7 @@ test.describe("essential Owner flows (#365 D1–D17)", () => {
     await problem.getByRole("link", { name: /open problem and remedy/i }).click();
     await expect(page).toHaveURL(new RegExp(`${vaultFilesPath(credentials.vaults.primary.id)}\\?`));
     const details = page.getByRole("dialog", { name: "conflict.jpg" });
-    await expect(details).toContainText(/rename the new file outside frostvault/i);
+    await expect(details).toContainText(/rename it to keep both/i);
     await expect(page.locator('[data-highlighted="true"]:visible')).toHaveCount(1);
     await details.getByRole("button", { name: /replace the cloud copy/i }).click();
     const confirm = page.getByRole("alertdialog");
