@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiQueryKeys, vaultApi, type VaultCloudUsage } from "@/api";
 import { BilledCategoryList, BilledDataDate, BilledStale, BillingExportState, billedMoney } from "@/components/BilledCost";
+import { MoreDetails } from "@/components/MoreDetails";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/lib/errorMessage";
 import { formatApproxMoney, formatBytes, formatDate, formatDateTime, formatGroupedCount, formatMonth } from "@/lib/format";
@@ -15,7 +16,7 @@ type Measured = VaultCloudUsage["measured"];
 export function CloudUsageBlock({ id, title, help, children }: { id: string; title: string; help: string; children: ReactNode }) {
   return <div className="grid min-w-0 content-start gap-2 rounded-card border border-line p-3" data-testid={`cloud-usage-${id}`}>
     <div className="grid gap-0.5">
-      <h3 className="font-semibold">{title}</h3>
+      <h4 className="font-semibold">{title}</h4>
       <p className="text-xs text-muted">{help}</p>
     </div>
     {children}
@@ -111,16 +112,7 @@ function MeasuredBlock({ measured }: { measured: Measured }) {
     {measured.status !== "shared_bucket" && <p className="text-xs text-muted" data-testid="cloud-usage-measured-lag">
       {t("cloud_usage.measured_lag")}{next && <> {t("cloud_usage.next_read", { date: formatDateTime(next, locale) })}</>}
     </p>}
-    {available && <details className="text-xs text-muted">
-      <summary className="min-h-11 w-fit cursor-pointer py-2 font-semibold text-ink">{t("cloud_usage.overhead_title")}</summary>
-      <div className="grid gap-1" data-testid="cloud-usage-overhead-help">
-        <p>{t("cloud_usage.overhead_help")}</p>
-        <p>{t("cloud_usage.overhead_object")}</p>
-        <p>{t("cloud_usage.overhead_size")}</p>
-        <p>{t("cloud_usage.overhead_staging")}</p>
-        <p>{t("cloud_usage.measured_objects_help")}</p>
-      </div>
-    </details>}
+    {available && <MoreDetails label={t("cloud_usage.overhead_title")} className="text-xs" testId="cloud-usage-overhead-help">{t("cloud_usage.overhead_title.details")}</MoreDetails>}
     {history.length > 1 && <details className="text-sm">
       <summary className="min-h-11 w-fit cursor-pointer py-2 font-semibold">{t("cloud_usage.history_title", { count: history.length, count_shown: formatGroupedCount(history.length, locale) })}</summary>
       <div className="overflow-x-auto"><table className="w-full" data-testid="cloud-usage-history">
@@ -169,6 +161,7 @@ function BilledCostBlock({ vaultId }: { vaultId: number }) {
             </div>)}
           <BilledDataDate status={data} />
           <p className="text-xs text-muted" data-testid="billed-cost-lag">{t("billed_cost.lag")}</p>
+          <MoreDetails label={t("ui.more_details")} className="text-xs">{t("billed_cost.lag.details")}</MoreDetails>
         </> : <>
           <BillingExportState status={data} />
           {data.state !== "unavailable" && data.state !== "checking"

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { resetApiClientForTests } from "@/api";
@@ -18,19 +18,22 @@ describe("new-upload verification choice", () => {
       },
     });
     renderVaultAccess({ vaultId: 7, fetchImpl: fetch });
-    const select = await screen.findByRole("combobox", { name: "New upload verification" });
+    const select = await screen.findByRole("combobox", { name: "Check of new uploads" });
     expect(select).toHaveValue("inherit");
-    expect(await screen.findByText("Effective for new uploads: S3 SHA-256 check on receipt")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("setting-state-verification")).toHaveTextContent("S3 check"));
     const user = userEvent.setup();
     const save = screen.getByRole("button", { name: "Save upload check" });
     expect(save).toBeDisabled();
+    expect(screen.queryByText(/AWS may charge for retrieval/)).toBeNull();
     await user.selectOptions(select, "read_back");
+    // The cost of the choice is visible before it is saved.
+    expect(screen.getByText(/AWS may charge for retrieval/)).toBeInTheDocument();
     expect(fetch.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
     await user.click(save);
-    expect(await screen.findByText("Effective for new uploads: Full SHA-256 read-back")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("setting-state-verification")).toHaveTextContent("Full read-back"));
     expect(save).toBeDisabled();
     expect(fetch.mock.calls.some(([url, init]) => String(url) === "/api/vaults/7/operation-policy" && init?.method === "PUT")).toBe(true);
-    expect(screen.getByText(/Only new uploads use this choice/)).toBeInTheDocument();
+    expect(screen.getByText(/The choice applies to new uploads only/)).toBeInTheDocument();
   });
   it("inherit sends null rather than a mutable global setting", async () => {
     const fetch = createVaultAccessFetch({
@@ -41,11 +44,11 @@ describe("new-upload verification choice", () => {
       },
     });
     renderVaultAccess({ fetchImpl: fetch });
-    const select = await screen.findByRole("combobox", { name: "New upload verification" });
+    const select = await screen.findByRole("combobox", { name: "Check of new uploads" });
     const user = userEvent.setup();
     await user.selectOptions(select, "inherit");
     await user.click(screen.getByRole("button", { name: "Save upload check" }));
-    expect(await screen.findByText("Effective for new uploads: S3 SHA-256 check on receipt")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("setting-state-verification")).toHaveTextContent("S3 check"));
   });
   it.each(["en", "it"] as const)("shows actual fallback/method/egress evidence in %s, not today's policy", (locale) => {
     const catalog = loadCatalog(locale);

@@ -93,15 +93,20 @@ test.describe("essential Owner flows (#365 D1–D17)", () => {
     await confirm.getByRole("button", { name: /cancel/i }).click();
     await navTo(page, /^settings$/i);
     await expect(page).toHaveURL(/\/vaults\/\d+\/settings$/);
+    // Each setting is a row that says its state and opens on a tap.
+    const row = page.locator('[data-section="local"]');
+    await expect(row.getByTestId("setting-state-local")).toHaveText("Off");
+    await row.getByRole("heading").click();
     const release = page.locator('[data-panel="retention"]');
     await release.getByRole("checkbox").check();
     await release.getByRole("combobox").selectOption("180");
-    await release.getByRole("button", { name: /save local copy retention/i }).click();
+    await release.getByRole("button", { name: /save period/i }).click();
     await expect(page.getByRole("status").filter({ hasText: /enabled/i })).toBeVisible();
+    await expect(row.getByTestId("setting-state-local")).toHaveText("After 6 months");
     await expect(page.locator('[data-panel="lifecycle"]')).toBeHidden();
     // Leave the shared fixture's automatic release off for the other scenarios.
     await release.getByRole("checkbox").uncheck();
-    await release.getByRole("button", { name: /save local copy retention/i }).click();
+    await release.getByRole("button", { name: /save period/i }).click();
   });
 
   test("System exposes email warning, kit fingerprint/custody and Vault creation", async ({ page }) => {

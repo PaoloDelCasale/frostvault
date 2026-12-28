@@ -8,6 +8,9 @@ test.describe("essential interface accessibility", () => {
     async function noOverflow() { expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1); }
     await noOverflow();
     await page.goto(`/vaults/${credentials.vaults.primary.id}/settings`);
+    await expect(page.getByTestId("setting-state-local")).toBeVisible(); await noOverflow();
+    // Every row open at once: none of them may widen the page.
+    for (const row of await page.locator("[data-section] > details > summary").all()) await row.click();
     await expect(page.locator('[data-panel="retention"]')).toBeVisible(); await noOverflow();
     await page.goto("/system"); await expect(page.getByRole("heading", { level: 1, name: /^system$/i })).toBeVisible(); await noOverflow();
     await page.goto("/"); await expect(page.getByTestId("overview-cards")).toBeVisible(); await noOverflow();

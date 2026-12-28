@@ -184,7 +184,7 @@ SDK uploads use multipart transfers, a shared optional upload bandwidth cap and
 throttled progress. New uploads default to **S3 SHA-256 ingestion proof**
 (`UPLOAD_VERIFICATION=s3_checksum`); `read_back` requests an independent complete
 GET/SHA-256. Vault settings offer inherit / S3 SHA-256 / full read-back and show
-the deployment default and effective mode. The mode is frozen at Job admission;
+the installation default; the closed row names the effective mode. The mode is frozen at Job admission;
 later setting changes affect only new uploads, not retries or existing evidence.
 
 Both plaintext SHA-256 and independently expected provider proof come from the

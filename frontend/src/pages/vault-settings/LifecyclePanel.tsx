@@ -5,16 +5,19 @@ import { Plus, Trash2 } from "lucide-react";
 import { apiQueryKeys, readOnMount, vaultApi, type LifecycleProfile, type LifecycleResponse } from "@/api";
 import { FormField, FormInput } from "@/components/FormField";
 import { MenuSelect } from "@/components/MenuSelect";
+import { MoreDetails } from "@/components/MoreDetails";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 
-import { LIFECYCLE_CLASSES, validStoragePlan, type DraftTransition } from "./storagePlan";
+import { LIFECYCLE_CLASSES, planName, validStoragePlan, type DraftTransition } from "./storagePlan";
 import { VaultMovePanel } from "./VaultMovePanel";
 import { errorMessage } from "@/lib/errorMessage";
 
 const PRESETS = ["standard_only", "economical", "archive_tiered", "deep_archive_early", "recent_backups"];
 
-export function LifecyclePanel({ vaultId, onNotice }: { vaultId: number; onNotice: (message: string, error?: boolean) => void }) {
+export function LifecyclePanel({ vaultId, onNotice, onStored }: {
+  vaultId: number; onNotice: (message: string, error?: boolean) => void; onStored: (next: LifecycleResponse) => void;
+}) {
   const { t, ready } = useI18n();
   const translateRef = useRef(t);
   translateRef.current = t;
@@ -27,8 +30,7 @@ export function LifecyclePanel({ vaultId, onNotice }: { vaultId: number; onNotic
 
   function apply(next: LifecycleResponse) {
     setData(next);
-    const signature = JSON.stringify(next.profile.transitions);
-    setSelection(Object.entries(next.guided_profiles).find(([, profile]) => JSON.stringify(profile.transitions) === signature)?.[0] ?? "custom");
+    setSelection(planName(next));
     const draft = next.profile.transitions.map((rule) => ({ days: String(rule.days), storage_class: rule.storage_class }));
     setRules(draft);
     setStored(JSON.stringify(draft));
@@ -57,6 +59,7 @@ export function LifecyclePanel({ vaultId, onNotice }: { vaultId: number; onNotic
       const profile: LifecycleProfile = { transitions: rules.map((rule) => ({ days: Number(rule.days), storage_class: rule.storage_class })) };
       const next = await vaultApi(vaultId).updateLifecycle(selection === "custom" ? { profile } : selection);
       apply(next);
+      onStored(next);
       onNotice(t(next.sync_pending ? "folder_settings.plan_sync_pending" : "folder_settings.plan_saved"));
     } catch (cause) {
       setError(errorMessage(cause, t));
@@ -81,7 +84,7 @@ export function LifecyclePanel({ vaultId, onNotice }: { vaultId: number; onNotic
               }}
               options={[...PRESETS, "custom"].map((name) => ({ value: name, label: t(`folder_settings.plan_${name}`), description: t(`folder_settings.plan_${name}_help`) }))} />
           </FormField>
-          <p className="text-sm text-muted">{t(`folder_settings.plan_${selection}_help`)}</p>
+          <p className="text-sm text-muted" data-testid="storage-plan-help">{t(`folder_settings.plan_${selection}_help`)}</p>
           {selection === "custom" && <div className="grid gap-3" data-testid="storage-plan-editor">
             {rules.map((rule, index) => <div key={index} className="flex flex-wrap items-end gap-2">
               <FormField label={t("folder_settings.plan_days")} htmlFor={`plan-days-${index}`}>
@@ -98,6 +101,7 @@ export function LifecyclePanel({ vaultId, onNotice }: { vaultId: number; onNotic
             <Button type="button" variant="secondary" className="w-fit" disabled={busy || rules.length >= LIFECYCLE_CLASSES.length} onClick={() => setRules([...rules, { days: "", storage_class: "DEEP_ARCHIVE" }])}><Plus size={16} />{t("folder_settings.plan_add")}</Button>
           </div>}
           <p className="text-sm text-muted">{t("folder_settings.plan_caveats")}</p>
+          <MoreDetails label={t("ui.more_details")} testId="storage-plan-details">{[...(selection === "standard_only" ? [] : [t(`folder_settings.plan_${selection}_help.details`)]), t("folder_settings.plan_caveats.details")].join("\n")}</MoreDetails>
           <Button type="button" variant={dirty ? "primary" : "secondary"} disabled={busy || !dirty} className="w-fit" onClick={() => void save()}>{t("folder_settings.plan_save")}</Button>
         </div> : <p role="status">{t("folder_settings.plan_loading")}</p>}
         {error && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}

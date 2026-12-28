@@ -1,3 +1,5 @@
+import type { LifecycleResponse } from "@/api";
+
 export const LIFECYCLE_CLASSES = [
   "STANDARD_IA",
   "ONEZONE_IA",
@@ -43,4 +45,10 @@ export function validStoragePlan(rules: DraftTransition[]): boolean {
     previousClass = rule.storage_class;
   }
   return true;
+}
+
+/** The guided plan the Vault follows, or `custom`. */
+export function planName({ profile, guided_profiles }: LifecycleResponse): string {
+  const signature = JSON.stringify(profile.transitions);
+  return Object.entries(guided_profiles).find(([, guided]) => JSON.stringify(guided.transitions) === signature)?.[0] ?? "custom";
 }

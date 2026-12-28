@@ -10,11 +10,12 @@ import { errorMessage } from "@/lib/errorMessage";
 type RetentionPanelProps = {
   vaultId: number;
   onNotice: (message: string, error?: boolean) => void;
+  onStored: (next: OperationPolicy) => void;
 };
 type ReleasePeriod = NonNullable<OperationPolicy["local_release_after_days"]>;
 const periods: ReleasePeriod[] = [90, 180, 365, 730];
 
-export function RetentionPanel({ onNotice, vaultId }: RetentionPanelProps) {
+export function RetentionPanel({ onNotice, onStored, vaultId }: RetentionPanelProps) {
   const { t, ready } = useI18n();
   const [policy, setPolicy] = useState<OperationPolicy | null>(null);
   const [enabled, setEnabled] = useState(false);
@@ -41,9 +42,9 @@ export function RetentionPanel({ onNotice, vaultId }: RetentionPanelProps) {
     if (!dirty) return;
     setSaving(true);
     try {
-      acceptPolicy(await vaultApi(vaultId).updatePolicy({
-        local_release_after_days: enabled ? days : null,
-      }));
+      const next = await vaultApi(vaultId).updatePolicy({ local_release_after_days: enabled ? days : null });
+      acceptPolicy(next);
+      onStored(next);
       onNotice(t(enabled ? "folder_settings.retention_enabled" : "folder_settings.retention_disabled"));
     } catch (error) {
       onNotice(errorMessage(error, t), true);

@@ -38,7 +38,7 @@ Storage plans, minimum storage durations, Retention Lock, cloud deletion, Mirror
   change (listing, audit, restore check) moves it. Existing versions are not
   backfilled: their entry is estimated as upload + plan transition days + 1
   and marked as estimated. Objects under 128 KB stay Standard. The Vault's
-  **Minimum storage duration** settings section shows, per class, the versions
+  **Minimum duration** settings row shows, per class, the versions
   within and beyond it, the remaining minimum cost and the month-by-month
   release; «Delete from cloud», Automatic Duplicate Cleanup and Vault Deletion
   say how many versions are still within it and what deleting them still
