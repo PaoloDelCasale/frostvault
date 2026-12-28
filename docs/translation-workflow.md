@@ -14,6 +14,8 @@ prose.
 
 ## Adding or changing a string
 
+Length, tone and what belongs in the details: [interface-texts.md](interface-texts.md).
+
 1. Choose a stable key such as `ui.sign_out`, `job.upload_verified`, or
    `api.scan_started`. Prefer domain terms from `CONTEXT.md` (Vault, Local Copy,
    Archive Version, Job, …).
@@ -50,6 +52,7 @@ inside a Vault or on a volume, never the Vault itself.
 | Storage Plan | piano di archiviazione |
 | Storage class | classe di archiviazione |
 | Recovery Kit | Kit di recupero |
+| Retention Lock | Blocco eliminazione |
 | Stop protection | Smetti di proteggere |
 | Reconnect folder | Ricollega la cartella |
 | Free space | Libera spazio |

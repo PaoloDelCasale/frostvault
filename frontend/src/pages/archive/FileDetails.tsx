@@ -4,6 +4,7 @@ import { apiQueryKeys, vaultApi, type CloudDeletionPreview, type CloudDeletionSe
 import { Sheet } from "@/components/Sheet";
 import { Badge } from "@/components/Badge";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { MoreDetails } from "@/components/MoreDetails";
 import { Button } from "@/components/ui/button";
 import { StorageBadge } from "@/components/StorageBadge";
 import { CloudPurgeDialog } from "./CloudPurgeDialog";
@@ -13,6 +14,7 @@ import { formatBytes, formatDateTime, formatUtcDate, recoveryTimeKey } from "@/l
 import { recoveryTimeline } from "./recoveryLabel";
 import type { Target } from "./RecoverSelection";
 import { errorMessage } from "@/lib/errorMessage";
+import { detailsOf, jobDetails } from "@/lib/textDetails";
 import { vaultSettingsUrl } from "@/router";
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
@@ -106,12 +108,14 @@ export function FileDetails({ target, t, onClose, onRecover, onRefresh }: { targ
           {item.state === "problem" && <section className="grid gap-3 rounded-card border border-[var(--state-problem-bg)] bg-red-soft/50 p-3"><h2 className="font-bold">{t("essential.open_problem")}</h2><p>{t(item.cloud_only_conflict ? "essential.conflict_help" : "essential.problem_help")}</p>
             {item.cloud_only_conflict ? <Button disabled={busy} variant="danger" onClick={() => setReplace(true)}>{t("essential.replace_cloud")}</Button> : item.upload_eligible ? <Button disabled={busy} onClick={() => void perform(() => api.upload({ path: item.path }))}>{t("essential.retry")}</Button> : null}
           </section>}
-          {reconciliation?.pending && <section className="grid gap-3 rounded-card border border-line p-3"><h2 className="font-bold">{t("reconciliation.title")}</h2><p>{t("reconciliation.help")}</p><p>{t(`reconciliation.reason.${reconciliation.reason ?? "proof_unavailable"}`)}</p>{reconciliation.can_resume && <Button disabled={busy} onClick={() => void perform(() => api.reconcileUpload({ path: item.path }))}>{t("reconciliation.resume")}</Button>}</section>}
+          {reconciliation?.pending && <section className="grid gap-3 rounded-card border border-line p-3"><h2 className="font-bold">{t("reconciliation.title")}</h2><p>{t("reconciliation.help")}</p><p>{t(`reconciliation.reason.${reconciliation.reason ?? "proof_unavailable"}`)}</p>
+            <MoreDetails label={t("ui.more_details")}>{[detailsOf(t, `reconciliation.reason.${reconciliation.reason ?? "proof_unavailable"}`), detailsOf(t, "reconciliation.help")].filter(Boolean).join("\n")}</MoreDetails>{reconciliation.can_resume && <Button disabled={busy} onClick={() => void perform(() => api.reconcileUpload({ path: item.path }))}>{t("reconciliation.resume")}</Button>}</section>}
           {data.data?.versions.remediations?.map((resume) => <section key={resume.id} className="grid gap-2 rounded-card border border-line p-3">
             <h2 className="font-bold">{t("remediation.title")}: {t(`remediation.state.${resume.state}`)}</h2>
             <p>{t("remediation.target")}: {resume.archive_version_id ?? "—"}</p>
             {resume.reason && <p>{t("remediation.reason")}: {t(`reconciliation.reason.${resume.reason}`)}</p>}
             {resume.state !== "resolved" && <p>{t("remediation.help")}</p>}
+            <MoreDetails label={t("ui.more_details")}>{[detailsOf(t, `reconciliation.reason.${resume.reason}`), resume.state !== "resolved" ? detailsOf(t, "remediation.help") : ""].filter(Boolean).join("\n")}</MoreDetails>
             {resume.state === "retrying" && <p>{t("remediation.retry", { count: resume.retry_count, at: formatDateTime(resume.due_at) })}</p>}
             {resume.resolved_by_job_id && <Button variant="secondary" onClick={() => setJobId(resume.resolved_by_job_id!)}>{t("remediation.resolved_by", { id: resume.resolved_by_job_id })}</Button>}
             {resume.current_job_id && !resume.resolved_by_job_id && <Button variant="secondary" onClick={() => setJobId(resume.current_job_id!)}>{t("remediation.job", { id: resume.current_job_id })}</Button>}
@@ -130,6 +134,7 @@ export function FileDetails({ target, t, onClose, onRecover, onRefresh }: { targ
             {history.data?.items.map((job) => <div key={job.id} className="grid gap-1 border-b border-line py-2">
               <Button variant="secondary" onClick={() => setJobId(job.id)}>{t("remediation.job", { id: job.id })} · {t(`operation.${job.status}`)}</Button>
               <p>{formatDateTime(job.requested_at)} · {job.message}</p>
+              <MoreDetails label={t("ui.more_details")}>{jobDetails(t, job)}</MoreDetails>
               {job.remediation?.state === "resolved" && <p>{t("remediation.resolved_by", { id: job.remediation.resolved_by_job_id ?? 0 })}</p>}
             </div>)}
             {beforeId && <Button variant="secondary" onClick={() => setBeforeId(undefined)}>{t("remediation.recent")}</Button>}
@@ -138,6 +143,7 @@ export function FileDetails({ target, t, onClose, onRecover, onRefresh }: { targ
           {linkedJob.error && <p role="alert">{errorMessage(linkedJob.error, t)}</p>}
           {linkedJob.data && <section className="grid gap-2 rounded-card border border-line p-3">
             <h2>{t("remediation.job", { id: linkedJob.data.id })} · {t(`operation.${linkedJob.data.status}`)}</h2><p>{formatDateTime(linkedJob.data.requested_at)} · {linkedJob.data.message}</p>
+            <MoreDetails label={t("ui.more_details")}>{jobDetails(t, linkedJob.data)}</MoreDetails>
             {linkedJob.data.remediation?.original_job_ids.map((id) => <Button key={id} variant="secondary" onClick={() => setJobId(id)}>{t("remediation.original", { id })}</Button>)}
             {linkedJob.data.remediation?.current_job_id && <Button variant="secondary" onClick={() => setJobId(linkedJob.data!.remediation!.current_job_id!)}>{t("remediation.job", { id: linkedJob.data.remediation.current_job_id })}</Button>}
           </section>}

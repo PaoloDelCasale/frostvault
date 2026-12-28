@@ -190,8 +190,8 @@ class PathScopedDisplayedStateTests(FrostVaultTestCase):
         self.assertEqual(payload["runtime"]["unreadable_paths"], 1)
         self.assertEqual(payload["runtime"]["last_error"],
                          translate("vault.health.unreadable_paths", locale=DEFAULT_LOCALE, count=1))
-        self.assertEqual(translate("vault.health.unreadable_paths", locale="it", count=2)[:30],
-                         "2 percorsi non osservati (non ")
+        self.assertEqual(translate("vault.health.unreadable_paths", locale="it", count=2)[:26],
+                         "2 percorsi non controllati")
 
     def test_weekly_summary_counts_by_path(self) -> None:
         from app.services import protection_notifications as monitor

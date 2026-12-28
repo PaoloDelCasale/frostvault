@@ -8,6 +8,7 @@ open/resolved state independent of reading.
 from __future__ import annotations
 
 import json
+import re
 import logging
 import smtplib
 import ssl
@@ -29,6 +30,8 @@ from .s3_preflight import remediation_match
 # into one open "job_failed_group" problem instead of one row per file (#499).
 GROUP_THRESHOLD = 10
 GROUP_WINDOW_SECONDS = 600
+# The weekly summary names this many open Problems and counts the others (#904).
+SUMMARY_PROBLEM_LINES = 5
 
 DELIVERY_TIMEOUT_SECONDS = 10.0
 DELIVERY_RETRY_CAP_SECONDS = 300
@@ -92,6 +95,10 @@ def _localized_params(params: Mapping[str, Any], locale: str | None) -> dict[str
         translate("notification.file_unreadable.access", locale=locale, **localized)
         if "owner_uid" in localized else ""
     )
+    # A reconciliation reason has a translated remedy; the stored one is English.
+    reason_key = f"reconciliation.reason.{localized.get('reason')}"
+    if "remedy" in localized and has_message(reason_key, "en"):
+        localized["remedy"] = translate(reason_key, locale=locale)
     # Automatic Duplicate Cleanup (#726): counts, sizes and the execution time
     # are stored raw and shown in the reader's locale.
     for raw, shown in (("count", "count_shown"), ("cap_files", "cap_files_shown")):
@@ -145,40 +152,131 @@ def _localized_notification_text(
     return translate(key, locale=locale, **params)
 
 
-def render_weekly_summary(summary: Mapping[str, Any], *, locale: str | None = None) -> str:
-    """Render the same structured summary in either supported language."""
+def _localized_details(
+    *, event: Any, body_key: Any, params: Mapping[str, Any], locale: str | None
+) -> str:
+    """What helps to diagnose, shown on demand: ``notification.<event>.details`` (#904).
+
+    Empty when the notification has none. Paragraphs are separated by newlines.
+    """
+    if event == "weekly_summary":
+        return render_weekly_summary_details(params, locale=locale)
+    key = str(body_key or "")
+    if not key.endswith(".body"):
+        return ""
+    key = f"{key.removesuffix('.body')}.details"
+    if not has_message(key, "en"):
+        return ""
+    return translate(key, locale=locale, **_localized_params(params, locale)).strip()
+
+
+def _count(value: Any, locale: str | None) -> dict[str, Any]:
+    count = int(value or 0)
+    return {"count": count, "count_shown": localized_digits(f"{count:,}", locale)}
+
+
+def _summary_vault_name(entry: Mapping[str, Any], locale: str | None) -> str:
+    """The Vault's name; a summary stored before #904 has only its id."""
+    return str(entry.get("name") or entry.get("vault_name") or translate(
+        "notification.weekly_summary.vault_number", locale=locale, id=entry.get("vault_id")))
+
+
+def _summary_problem_title(problem: Mapping[str, Any], locale: str | None) -> str:
+    key = str(problem.get("body_key") or "").removesuffix(".body") + ".title"
+    title = (translate(key, locale=locale, **_localized_params(_message_params(problem), locale))
+             if has_message(key, "en") else str(problem.get("event") or ""))
+    # The summary already says these are Problems.
+    title = re.sub(r"^Problema?: ", "", title)
+    if problem.get("vault_id") is None:
+        return title[:1].upper() + title[1:]
+    return translate("notification.weekly_summary.problem", locale=locale,
+                     vault=_summary_vault_name(problem, locale), title=title)
+
+
+def _summary_attention(summary: Mapping[str, Any], locale: str | None) -> list[str]:
+    """One line for each thing that is not as it should be; empty when all is well."""
+    def text(name: str, **params: Any) -> str:
+        return translate(f"notification.weekly_summary.{name}", locale=locale, **params)
+
+    problems = summary.get("problems") or []
+    lines = [_summary_problem_title(problem, locale) for problem in problems[:SUMMARY_PROBLEM_LINES]]
+    others = int(summary.get("open_problems") or 0) - len(lines)
+    if others > 0:
+        lines.append(text("more_problems", count=others))
     states = summary.get("states") or {}
-    counts = " · ".join(f"{translate('state.' + state, locale=locale)}: {count}"
-                        for state, count in states.items())
+    for state, name in (("problem", "with_problem"), ("unconfirmed", "unconfirmed")):
+        if states.get(state):
+            lines.append(text(name, **_count(states[state], locale)))
+    if summary.get("cleanup_blocked"):
+        lines.append(text("blocked", count=int(summary["cleanup_blocked"])))
+    verified = (summary.get("metadata_backup_verification") or {}).get("last_verified")
+    verified_at = (verified or {}).get("verified_at") or summary.get("last_verified_backup")
+    if not verified_at:
+        lines.append(text("backup_never"))
+    elif summary.get("backup_verification_late"):
+        lines.append(text("backup_late", at=format_datetime(verified_at, locale)))
+    return lines
+
+
+def render_weekly_summary(summary: Mapping[str, Any], *, locale: str | None = None) -> str:
+    """The week in a few lines: whether all is well, then only what is not (#904)."""
+    def text(name: str, **params: Any) -> str:
+        return translate(f"notification.weekly_summary.{name}", locale=locale, **params)
+
+    states = summary.get("states") or {}
+    attention = _summary_attention(summary, locale)
+    files = text("protected", **_count(states.get("protected"), locale))
+    if states.get("cloud_only"):
+        files += ", " + text("cloud_only", **_count(states["cloud_only"], locale))
+    cost = format_money(summary.get("monthly_cost_estimate", 0), locale, summary.get("currency") or "EUR")
+    lines = [text("attention" if attention else "all_well")]
+    lines += [f"• {line}" for line in attention]
+    lines.append(f"{files}.")
+    # Files on their way to the cloud are normal; late ones are a Problem above.
+    if states.get("pending"):
+        lines.append(f"{text('pending', **_count(states['pending'], locale))}.")
+    lines.append(text("cost", cost=cost))
+    return "\n".join(lines)
+
+
+def render_weekly_summary_details(summary: Mapping[str, Any], *, locale: str | None = None) -> str:
+    """The evidence behind the summary: problems in full, other states, backups, Vaults."""
+    def text(name: str, **params: Any) -> str:
+        return translate(f"notification.weekly_summary.{name}", locale=locale, **params)
+
+    lines = [f"{_summary_problem_title(problem, locale)}: " + translate(
+                 problem["body_key"], locale=locale, **_localized_params(_message_params(problem), locale))
+             for problem in summary.get("problems") or [] if problem.get("body_key")]
+    states = summary.get("states") or {}
+    others = [f"{translate('state.' + state, locale=locale)}: {_count(states[state], locale)['count_shown']}"
+              for state in ("stopped", "excluded", "unsupported") if states.get(state)]
+    if others:
+        lines.append(" · ".join(others))
+    if summary.get("freed_files"):
+        lines.append(text("freed", files=_count(summary["freed_files"], locale)["count_shown"],
+                          size=format_bytes(int(summary.get("freed_bytes", 0)), locale)))
     verification = summary.get("metadata_backup_verification") or {}
     verified = verification.get("last_verified")
-    backup = (translate("notification.weekly_summary.backup_run", locale=locale,
-                        id=verified["id"], created=format_datetime(verified["created_at"], locale),
-                        verified=format_datetime(verified["verified_at"], locale))
-              if verified else format_datetime(summary.get("last_verified_backup"), locale))
-    lines = [counts, translate("notification.weekly_summary.metrics", locale=locale,
-             backup=backup, problems=summary.get("open_problems", 0),
-             files=summary.get("freed_files", 0), size=format_bytes(int(summary.get("freed_bytes", 0)), locale),
-             cost=format_money(summary.get("monthly_cost_estimate", 0), locale, summary.get("currency") or "EUR"),
-             blocked=summary.get("cleanup_blocked", 0))]
+    if verified:
+        lines.append(text("last_backup", backup=text(
+            "backup_run", id=verified["id"], created=format_datetime(verified["created_at"], locale),
+            verified=format_datetime(verified["verified_at"], locale))))
+    elif summary.get("last_verified_backup"):
+        lines.append(text("last_backup", backup=format_datetime(summary["last_verified_backup"], locale)))
     latest = verification.get("latest")
     if latest and (not verified or latest["id"] != verified["id"]):
         # A newer backup than the verified one says when its turn comes (#648).
-        expected = (translate("notification.weekly_summary.verification_expected", locale=locale,
-                              at=format_datetime(verification["next_verification_at"], locale))
-                    if verification.get("next_verification_at")
-                    else translate("notification.weekly_summary.verification_disabled", locale=locale))
-        lines.append(translate("notification.weekly_summary.latest_backup", locale=locale,
-                               id=latest["id"], created=format_datetime(latest["created_at"], locale), expected=expected))
+        expected = (text("verification_expected",
+                         at=format_datetime(verification["next_verification_at"], locale))
+                    if verification.get("next_verification_at") else text("verification_disabled"))
+        lines.append(text("latest_backup", id=latest["id"],
+                          created=format_datetime(latest["created_at"], locale), expected=expected))
     for vault in summary.get("vaults") or []:
-        lines.append(translate("notification.weekly_summary.vault", locale=locale,
-                     vault=vault["vault_id"], scan=format_datetime(vault.get("last_scan"), locale),
-                     audit=format_datetime(vault.get("last_audit"), locale), manual_upload=vault.get("manual_upload", vault.get("suspended"))))
-    for problem in summary.get("problems") or []:
-        lines.append(translate(problem["body_key"], locale=locale,
-                               **_localized_params(_message_params(problem), locale))
-                     if problem.get("body_key") else problem["event"])
-    lines.append(str(summary.get("cost_disclaimer") or ""))
+        manual = vault.get("manual_upload", vault.get("suspended"))
+        lines.append(text("vault_manual" if manual else "vault", vault=_summary_vault_name(vault, locale),
+                          scan=format_datetime(vault.get("last_scan"), locale),
+                          audit=format_datetime(vault.get("last_audit"), locale)))
+    lines.append(text("estimate"))
     return "\n".join(lines)
 
 
@@ -197,6 +295,9 @@ def _row_notification(
         ),
         "body": _localized_notification_text(
             row, key_field="body_key", text_field="body", locale=locale
+        ),
+        "details": _localized_details(
+            event=row["event"], body_key=row.get("body_key"), params=params, locale=locale
         ),
         "title_key": row.get("title_key"),
         "body_key": row.get("body_key"),
@@ -1019,6 +1120,7 @@ def deliver_pending_notifications(
         """
         SELECT d.*, n.event AS n_event, n.title AS n_title, n.body AS n_body,
                n.vault_id AS n_vault_id, n.job_id AS n_job_id,
+               n.body_key AS n_body_key,
                n.message_params AS n_message_params
         FROM notification_deliveries d
         JOIN notifications n ON n.id = d.notification_id
@@ -1051,9 +1153,14 @@ def deliver_pending_notifications(
                 )
                 from .notification_links import notification_url
                 params = _message_params({"message_params": row.get("n_message_params")})
+                details = _localized_details(event=row["n_event"], body_key=row.get("n_body_key"),
+                                             params=params, locale=None)
                 link = notification_url(getattr(settings, "app_public_url", ""), row["n_vault_id"], params)
                 if link:
                     rendered["body"] += "\n" + link + "\n"
+                if details:
+                    # Last, so the message itself stays short (#904).
+                    rendered["body"] += f"\n{translate('ui.more_details')}:\n{details}\n"
                 to_address = smtp_config["to_address"]
                 smtp_client.send(
                     {

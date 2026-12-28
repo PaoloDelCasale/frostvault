@@ -401,6 +401,7 @@ class NotificationItem(ResponseModel):
     event: str
     title: str
     body: str
+    details: str
     title_key: str | None
     body_key: str | None
     message_params: dict[str, Any]

@@ -112,6 +112,20 @@ describe("NotificationCenter", () => {
     expect(screen.getByTestId("notification-unread-badge")).toHaveTextContent("1");
   });
 
+  it("keeps the details closed until asked for, and shows none when there are none (#904)", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn(async () => jsonResponse({ unread_count: 2, has_more: false,
+      items: [{ ...notificationItem({ id: 7 }), details: "Owned by uid 1000.\nChecked every minute." }, { ...notificationItem({ id: 8 }), details: "" }] }));
+    renderCenter(fetchMock);
+    await user.click(await screen.findByRole("button", { name: "Open notifications (2 unread)" }));
+    const [details, ...others] = await screen.findAllByTestId("notification-details");
+    expect(others).toHaveLength(0);
+    expect(details).not.toHaveAttribute("open");
+    await user.click(within(details!).getByText("More details"));
+    expect(details).toHaveAttribute("open");
+    expect(within(details!).getAllByText(/uid 1000|every minute/)).toHaveLength(2);
+  });
+
   it("expands a long remedy without a Vault link to read it in full (#657)", async () => {
     const user = userEvent.setup();
     const body = "Grant s3:GetBucketPublicAccessBlock to the FrostVault IAM user, then wait for the next automatic probe before retrying the upload of every pending file.";

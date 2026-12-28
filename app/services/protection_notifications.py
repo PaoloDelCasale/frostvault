@@ -13,6 +13,7 @@ from typing import Any, Mapping
 
 from psycopg.rows import tuple_row
 
+from ..config import settings
 from . import notifications as inbox
 from .operation_policies import (
     AutoUploadPathMatcher, file_is_stable, get_policy, stopped_upload_sql,
@@ -177,7 +178,7 @@ def weekly_summary(connection: Any, *, now: datetime) -> dict[str, Any]:
             counts[row["state"]] += int(row["total"])
         for state in STATES:
             totals[state] += counts[state]
-        vaults.append({"vault_id": vault["id"], "states": counts,
+        vaults.append({"vault_id": vault["id"], "name": vault["name"], "states": counts,
                        "manual_upload": not get_policy(connection, vault["id"]).auto_upload,
                        "last_scan": (health.get("source") or {}).get("last_success_at"),
                        "last_audit": (health.get("audit") or {}).get("last_success_at")})
@@ -192,10 +193,15 @@ def weekly_summary(connection: Any, *, now: datetime) -> dict[str, Any]:
     cost = sum(estimate_storage_month(prices, size_bytes=int(row["bytes"]), storage_class=row["storage_class"]).estimated_cost_eur
                for row in connection.execute("SELECT storage_class, COALESCE(sum(size),0) AS bytes FROM archive_versions "
                                              "WHERE availability='available' GROUP BY storage_class").fetchall())
-    problems = connection.execute("SELECT event, vault_id, body_key, message_params FROM notifications "
-                                  "WHERE problem_status='open' ORDER BY id").fetchall()
+    problems = connection.execute("SELECT n.event, n.vault_id, v.name AS vault_name, n.body_key, n.message_params "
+                                  "FROM notifications n LEFT JOIN vaults v ON v.id=n.vault_id "
+                                  "WHERE n.problem_status='open' ORDER BY n.id").fetchall()
+    # Late: two automatic verifications in a row did not verify a backup.
+    interval = timedelta(seconds=settings.metadata_backup_verify_interval_seconds)
+    verified_at = (verification["last_verified"] or {}).get("verified_at")
+    late = bool(verified_at and interval and now - datetime.fromisoformat(verified_at) > 2 * interval)
     return {"states": totals, "vaults": vaults, "last_verified_backup": (verification["last_verified"] or {}).get("verified_at"),
-            "metadata_backup_verification": verification,
+            "metadata_backup_verification": verification, "backup_verification_late": late,
             "open_problems": len(problems), "problems": [dict(row) for row in problems],
             "freed_files": int(freed["files"]), "freed_bytes": int(freed["bytes"]),
             "cleanup_blocked": int(cleanup_blocked["total"]),

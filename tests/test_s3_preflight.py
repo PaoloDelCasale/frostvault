@@ -200,7 +200,7 @@ class BucketPreflightTests(unittest.TestCase):
         self.assertEqual(str(raised.exception),
                          translate(BUCKET_NOT_FOUND_KEY, locale="en", bucket="my-archive-bucket"))
         # Every Vault has its own bucket (#735): the message names it.
-        self.assertIn("the bucket my-archive-bucket of a Vault does not exist", str(raised.exception))
+        self.assertIn("The bucket my-archive-bucket of a Vault does not exist", str(raised.exception))
         self.assertNotIn("s3:HeadBucket", str(raised.exception))
 
     def test_wrong_region_fails(self):

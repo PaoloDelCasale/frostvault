@@ -256,9 +256,9 @@ class DeleteMarkerProblemTests(unittest.TestCase):
                         "notification.retention_lock_delete_marker.body",
                         "job.cloud_purge_deferred"):
                 self.assertTrue(has_message(key, locale), (key, locale))
-        self.assertIn("eliminazione possibile dal 2027-03-01",
+        self.assertIn("Blocco eliminazione fino al 2027-03-01",
                       translate("job.cloud_purge_deferred", "it", until="2027-03-01"))
-        self.assertIn("deletable from 2027-03-01",
+        self.assertIn("Locked until 2027-03-01",
                       translate("job.cloud_purge_deferred", "en", until="2027-03-01"))
 
     def test_the_new_problems_exist_in_both_languages_and_link_to_the_settings(self) -> None:
@@ -278,8 +278,8 @@ class DeleteMarkerProblemTests(unittest.TestCase):
         from app.i18n import present_job_message
 
         row = {"message_key": "job.cloud_purge_deferred", "message_params": {"until": "2027-03-01"}}
-        self.assertIn("deletable from 1 Mar 2027", present_job_message(row, "en"))
-        self.assertIn("eliminazione possibile dal 1 mar 2027", present_job_message(row, "it"))
+        self.assertIn("Locked until 1 Mar 2027", present_job_message(row, "en"))
+        self.assertIn("Blocco eliminazione fino al 1 mar 2027", present_job_message(row, "it"))
 
 
 class SkewAndUnreadableTests(unittest.TestCase):

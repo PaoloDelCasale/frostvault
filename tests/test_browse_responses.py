@@ -37,7 +37,7 @@ FILE_KEYS = {
     "upload_eligible", "recovery", "recover_eligible", "cleanup_eligible",
 }
 NOTIFICATION_KEYS = {
-    "id", "vault_id", "job_id", "event", "title", "body", "title_key", "body_key",
+    "id", "vault_id", "job_id", "event", "title", "body", "details", "title_key", "body_key",
     "message_params", "in_app_enabled", "dedupe_key", "created_at", "read", "read_at",
     "problem_status", "resolved_at",
 }
