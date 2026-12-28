@@ -13,7 +13,7 @@ missing export is not a Problem.
 ## Set up the export (once)
 
 You need the System Bucket's name: the System page shows it (**System →
-Billed cost**), and so does the metadata backups panel. In the AWS console, with
+Cost billed by AWS**), and so does its **Metadata backups** row. In the AWS console, with
 an identity allowed to manage billing exports:
 
 1. Open **Billing and Cost Management → Data Exports** and choose **Create**.
@@ -200,7 +200,7 @@ month is still missing from it. Check the export in the AWS Billing console.
   after it ends). Without a readable export: the state and a link to the System
   page. A Vault in a shared bucket shows only a note pointing to the
   installation rows of the System page, like its CloudWatch block.
-- **System → Billed cost:** the state and, once read, every Vault's and
+- **System → Cost billed by AWS:** the state and, once read, every Vault's and
   installation row's Billed Cost per month, plus the setup steps.
 - **Overview:** under the estimated cost, the newest month's Billed Cost of the
   Vault Buckets only («FrostVault buckets»), never the whole AWS bill. The setup

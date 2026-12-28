@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiQueryKeys, readOnMount, acknowledgeRecoveryKit, downloadRecoveryKit, fetchKeptCloudKeys, fetchRecoveryKitStatus, type RecoveryKitStatus } from "@/api";
-import { Panel } from "@/components/Panel";
+import { MoreDetails } from "@/components/MoreDetails";
+import { SettingsRow } from "@/components/SettingsRow";
 import { Button } from "@/components/ui/button";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/i18n/useI18n";
@@ -43,41 +44,47 @@ export function RecoveryKitSection() {
     catch { setError("recovery_kit.changed"); }
     finally { setBusy(false); }
   }
-  return (
-    <section aria-labelledby="system-kit-heading" className="grid gap-4">
-      <div>
-        <h2 id="system-kit-heading" className="text-xl font-bold">{t("recovery_kit.title")}</h2>
-        <p className="mt-1 text-sm text-muted">{t("recovery_kit.help")}</p>
-      </div>
-      <Panel className="grid gap-3 p-5">
-        {status?.configured ? <>
-          <p className="break-all">{t("recovery_kit.fingerprint")}: <code>{status.fingerprint}</code></p>
-          {status.system_bucket ? <p className="break-all" data-testid="recovery-kit-system-bucket">
-            {t("recovery_kit.system_bucket", { name: status.system_bucket.name, region: status.system_bucket.region })}
-          </p> : null}
-          <Button className="w-fit" disabled={busy} onClick={() => void download()}>{t("recovery_kit.download")}</Button>
-          {status.custody_acknowledged
-            ? <p role="status">{t("recovery_kit.acknowledged")}</p>
-            : <Button className="w-fit" disabled={busy} variant="secondary" onClick={() => void acknowledge()}>{t("recovery_kit.acknowledge")}</Button>}
-        </> : status?.awaiting_backup && status.system_bucket
-          ? <p role="alert" data-testid="recovery-kit-awaiting-backup">
-            {t("recovery_kit.awaiting_backup", { name: status.system_bucket.name, region: status.system_bucket.region })}
-          </p>
-          : status ? <p role="alert">{t("recovery_kit.unconfigured")}</p> : null}
-        {keptVaults.length > 0 && <div className="grid gap-1 text-sm" data-testid="kept-cloud-keys">
-          <p className="text-muted">{t("recovery_kit.kept_keys_intro")}</p>
-          <ul className="grid gap-1">{keptVaults.map((vault) => {
-            const label = t("recovery_kit.kept_keys_vault", { vault: vault.vault_name, count: vault.files });
-            return <li key={vault.vault_id} className="break-words">{vault.browsable
-              ? <a className="font-semibold text-ink underline" href={vaultFilesUrl(vault.vault_id, { kept_key: "1" })}>{label}</a>
-              : label}</li>;
-          })}</ul>
-        </div>}
-        {status?.metadata_restore ? <p role="alert" data-testid="metadata-restore-warning">
-          {t("recovery_kit.restore_warning", { date: formatDateTime(status.metadata_restore.backup_created_at), count: status.metadata_restore.updated_files })}
+  const bucket = status?.system_bucket;
+  const restore = status?.metadata_restore;
+  const missing = status?.awaiting_backup && bucket ? "recovery_kit.awaiting_backup" : "recovery_kit.unconfigured";
+  const state = status
+    ? !status.configured ? "system.state_kit_missing" : status.custody_acknowledged ? "system.state_kit_stored" : "system.state_kit_to_store"
+    : loaded.error ? "system.state_unreadable" : null;
+  return <>
+    {/* A restore needs the Owner's action on every Vault: read without opening the row. */}
+    {restore ? <div role="alert" data-testid="metadata-restore-warning" className="rounded-t-panel bg-amber-soft px-4 pt-4 pb-2 sm:px-5">
+      <p>{t("recovery_kit.restore_warning", { date: formatDateTime(restore.backup_created_at) })}</p>
+      <MoreDetails label={t("ui.more_details")}>{t("recovery_kit.restore_warning.details", { count: restore.updated_files })}</MoreDetails>
+    </div> : null}
+    <SettingsRow id="recovery-kit" title={t("recovery_kit.title")} summary={t("recovery_kit.help")}
+      state={state ? t(state) : undefined} attention={state !== null && !status?.custody_acknowledged}>
+      {status?.configured ? <>
+        <p className="break-all text-sm">{t("recovery_kit.fingerprint")}: <code>{status.fingerprint}</code></p>
+        <Button className="w-fit" disabled={busy} onClick={() => void download()}>{t("recovery_kit.download")}</Button>
+        {status.custody_acknowledged
+          ? <p role="status" className="text-sm">{t("recovery_kit.acknowledged")}</p>
+          : <Button className="w-fit" disabled={busy} variant="secondary" onClick={() => void acknowledge()}>{t("recovery_kit.acknowledge")}</Button>}
+      </> : status ? <div role="alert" data-testid={missing === "recovery_kit.awaiting_backup" ? "recovery-kit-awaiting-backup" : undefined}>
+        <p>{t(missing)}</p>
+        <MoreDetails label={t("ui.more_details")}>{t(`${missing}.details`, { name: bucket?.name ?? "", region: bucket?.region ?? "" })}</MoreDetails>
+      </div> : null}
+      {error ? <p role="alert">{t(error)}</p> : null}
+      {keptVaults.length > 0 && <div className="grid gap-1 text-sm" data-testid="kept-cloud-keys">
+        <p className="text-muted">{t("recovery_kit.kept_keys_intro")}</p>
+        <ul className="grid gap-1">{keptVaults.map((vault) => {
+          const label = t("recovery_kit.kept_keys_vault", { vault: vault.vault_name, count: vault.files });
+          return <li key={vault.vault_id} className="break-words">{vault.browsable
+            ? <a className="font-semibold text-ink underline" href={vaultFilesUrl(vault.vault_id, { kept_key: "1" })}>{label}</a>
+            : label}</li>;
+        })}</ul>
+        <MoreDetails label={t("ui.more_details")}>{t("recovery_kit.kept_keys_intro.details")}</MoreDetails>
+      </div>}
+      {status?.configured && <MoreDetails label={t("recovery_kit.about")}>
+        {t("recovery_kit.help.details").split("\n").map((line, index) => <p key={index}>{line}</p>)}
+        {bucket ? <p className="break-all" data-testid="recovery-kit-system-bucket">
+          {t("recovery_kit.system_bucket", { name: bucket.name, region: bucket.region })}
         </p> : null}
-        {error ? <p role="alert">{t(error)}</p> : null}
-      </Panel>
-    </section>
-  );
+      </MoreDetails>}
+    </SettingsRow>
+  </>;
 }

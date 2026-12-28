@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { apiQueryKeys, readOnMount, ApiError, browseSourceVolume, createVault, fetchGeneralSourceVolumes, vaultApi, type VaultBucketStatus, type VaultCreationCancelled, type VaultCreationMode } from "@/api";
 
+import { MoreDetails } from "@/components/MoreDetails";
 import { AccountPreferencesMenu } from "@/components/AccountPreferencesMenu";
 import { FormField, FormInput, FormSelect } from "@/components/FormField";
 import { SourceDirectoryBrowser } from "@/components/SourceDirectoryBrowser";
@@ -340,6 +341,7 @@ export function VaultCreatePage({ displayName, onNavigate, embedded = false }: V
                       </FormSelect>
                     </FormField>
                     <p className="m-0 text-sm text-ink" data-testid="vault-create-retention-lock-consequences">{t("ui.vault_create.retention_lock_consequences", { count: retentionDays })}</p>
+                    <MoreDetails label={t("ui.more_details")}>{t("ui.vault_create.retention_lock_consequences.details")}</MoreDetails>
                   </>
                 ) : null}
               </fieldset>
@@ -354,7 +356,10 @@ export function VaultCreatePage({ displayName, onNavigate, embedded = false }: V
                 </div>
               ) : null}
 
-              <p className="m-0 text-sm text-muted">{t("ui.vault_create.bucket_hint")}</p>
+              <div>
+                <p className="m-0 text-sm text-muted">{t("ui.vault_create.bucket_hint")}</p>
+                <MoreDetails label={t("ui.more_details")}>{t("ui.vault_create.bucket_hint.details")}</MoreDetails>
+              </div>
               {submitting ? <p className="m-0 text-sm text-muted" role="status" data-testid="vault-create-progress">{t("ui.vault_create.creating_bucket")}</p> : null}
 
               <div className="flex flex-wrap items-center gap-2.5">

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowUpFromLine } from "lucide-react";
 import { apiQueryKeys, uploadBacklog, useUploadActivity, vaultApi, type UploadActivitySummary } from "@/api";
+import { MoreDetails } from "@/components/MoreDetails";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Popover } from "@/components/Popover";
@@ -101,12 +102,12 @@ export function UploadActivity({ t, vaultId }: { t: Translate; vaultId?: number 
     : busy(data.global) ? t("activity.preparing") : t("activity.paused_only", { count: pausedFiles });
   // What the indicator counts and over which windows its speed is measured (#755).
   const windows = data.global.throughput;
-  const help = t("activity.current_work", {
+  const help = t("activity.current_work.details", {
     seconds: windows?.instant_seconds ?? 20, minutes: Math.round((windows?.average_seconds ?? 300) / 60),
   });
   return <>
     <Popover open={open} onOpenChange={(next) => { setOpen(next); if (!next) setNotice(""); }} align="end" label={t("activity.heading")} className="w-[min(26rem,calc(100vw-1rem))] p-4"
-      trigger={<button type="button" data-testid="upload-indicator" aria-label={label} title={`${label}\n${help}`}
+      trigger={<button type="button" data-testid="upload-indicator" aria-label={label} title={label}
         className={buttonVariants({ variant: "secondary", className: "min-w-11 gap-2 px-3" })}>
         <ArrowUpFromLine className={files > 0 ? "size-4 animate-pulse text-green motion-reduce:animate-none" : "size-4 text-muted"} aria-hidden="true" />
         <span className="hidden tabular-nums lg:inline">{label}</span>
@@ -141,10 +142,12 @@ export function UploadActivity({ t, vaultId }: { t: Translate; vaultId?: number 
             <Summary activity={vault} observedAt={data.observed_at} t={t} paused />
           </li>)}</ul>
         </details>}
-        <p className="text-xs text-muted">{help}</p>
+        <MoreDetails label={t("activity.current_work")}>{help}</MoreDetails>
       </section>
     </Popover>
     <ConfirmDialog open={confirm} onOpenChange={(next) => { if (!cancelling) setConfirm(next); }} title={t("activity.cancel_pending")} description={t("activity.cancel_pending_confirm")}
-      confirmLabel={t("activity.cancel_pending")} cancelLabel={t("ui.cancel")} tone="danger" onConfirm={() => void cancelPending()} />
+      confirmLabel={t("activity.cancel_pending")} cancelLabel={t("ui.cancel")} tone="danger" onConfirm={() => void cancelPending()}>
+      <MoreDetails label={t("ui.more_details")}>{t("activity.cancel_pending_confirm.details")}</MoreDetails>
+    </ConfirmDialog>
   </>;
 }

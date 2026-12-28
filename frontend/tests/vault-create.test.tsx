@@ -87,7 +87,7 @@ describe("plaintext Vault creation", () => {
     expect(days).toHaveValue("180");
     expect(within(days).getAllByRole("option").map((option) => option.getAttribute("value"))).toEqual(["30", "90", "180", "365"]);
     await user.selectOptions(days, "90");
-    expect(screen.getByTestId("vault-create-retention-lock-consequences")).toHaveTextContent("Governance, 90");
+    expect(screen.getByTestId("vault-create-retention-lock-consequences")).toHaveTextContent("Per 90 giorni");
     await user.click(screen.getByRole("button", { name: itCatalog["ui.vault_create.submit"] }));
     await waitFor(() => expect(navigate).toHaveBeenCalledWith("/?vault_id=42"));
     expect(payload()).toEqual({ name: "Photos", creation_mode: "empty", retention_lock_days: 90 });
@@ -236,8 +236,8 @@ describe("a Vault whose bucket is not active yet (#735)", () => {
     respond(settling, { polled: { ...settling, state: "ready", stage: null, active_at: null, active_in_seconds: null } });
     await create();
     const panel = await screen.findByTestId("vault-create-bucket-settling");
-    expect(panel).toHaveTextContent("the Vault becomes active in about 13 minutes");
-    expect(panel).toHaveTextContent("AWS recommends waiting 15 minutes after enabling versioning");
+    expect(panel).toHaveTextContent("The Vault becomes active in about 13 minutes");
+    expect(panel).toHaveTextContent("the wait AWS recommends");
     expect(screen.queryByRole("button", { name: en["ui.vault_create.bucket_retry"] })).toBeNull();
     await vi.advanceTimersByTimeAsync(30_000);
     await waitFor(() => expect(navigate).toHaveBeenCalledWith("/?vault_id=42"));

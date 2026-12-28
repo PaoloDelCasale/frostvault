@@ -75,7 +75,7 @@ test.describe("essential Owner flows (#365 D1–D17)", () => {
     await problem.getByRole("link", { name: /open problem and remedy/i }).click();
     await expect(page).toHaveURL(new RegExp(`${vaultFilesPath(credentials.vaults.primary.id)}\\?`));
     const details = page.getByRole("dialog", { name: "conflict.jpg" });
-    await expect(details).toContainText(/rename the new file outside frostvault/i);
+    await expect(details).toContainText(/rename it to keep both/i);
     await expect(page.locator('[data-highlighted="true"]:visible')).toHaveCount(1);
     await details.getByRole("button", { name: /replace the cloud copy/i }).click();
     const confirm = page.getByRole("alertdialog");
@@ -111,6 +111,8 @@ test.describe("essential Owner flows (#365 D1–D17)", () => {
 
   test("System exposes email warning, kit fingerprint/custody and Vault creation", async ({ page }) => {
     await emergencyPasswordLogin(page); await navTo(page, /^system$/i);
+    await expect(page.getByTestId("setting-state-email")).toHaveText(/not configured/i);
+    for (const row of ["email", "metadata-backups", "recovery-kit"]) await page.locator(`[data-section="${row}"] summary`).first().click();
     await expect(page.getByTestId("email-not-configured")).toBeVisible();
     await expect(page.getByText(/last verified metadata backup/i)).toBeVisible();
     await expect(page.getByText(/^current kit fingerprint/i)).toBeVisible();
@@ -118,7 +120,7 @@ test.describe("essential Owner flows (#365 D1–D17)", () => {
     await page.getByRole("button", { name: /download.*recovery kit/i }).click();
     expect((await download).suggestedFilename()).toContain("recovery-kit");
     await page.getByRole("button", { name: /i have stored|custod|saved.*outside/i }).click();
-    await expect(page.getByRole("status").filter({ hasText: /custody|stored|acknowledged/i })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: /you confirmed/i })).toBeVisible();
     await navTo(page, /^overview$/i);
     await page.getByRole("link", { name: /^new vault$/i }).click();
     await page.getByLabel(/^vault name/i).fill(`ZZ Essential ${Date.now()}`);

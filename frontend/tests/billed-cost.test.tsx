@@ -101,17 +101,30 @@ describe("Billing export on the System page", () => {
     const setup = await screen.findByTestId("billing-setup");
     expect(setup).toHaveTextContent("Table: CUR 2.0. Tick «Include resource IDs»");
     expect(setup).toHaveTextContent("gzip – text/csv");
-    expect(setup).toHaveTextContent("select the existing bucket frostvault-system-k3x9q0ab");
+    expect(setup).toHaveTextContent("select frostvault-system-k3x9q0ab");
     // Only the columns FrostVault reads, and a warning that the console replaces a bucket policy.
-    expect(setup).toHaveTextContent("select only the ones FrostVault reads");
+    expect(setup).toHaveTextContent("select the nine listed below");
     expect(setup).toHaveTextContent("line_item_net_unblended_cost");
     expect(setup).toHaveTextContent("line_item_line_item_type");
-    expect(setup).toHaveTextContent("The console replaces any bucket policy the bucket already has.");
+    expect(setup).toHaveTextContent("AWS replaces the policy the bucket already has.");
     expect(setup).toHaveTextContent("S3 path prefix: billing/cur");
     const policy = JSON.parse(screen.getByTestId("billing-policy").textContent ?? "{}");
     expect(policy.Statement[0].Principal.Service).toEqual(["bcm-data-exports.amazonaws.com"]);
     expect(policy.Statement[0].Resource).toBe("arn:aws:s3:::frostvault-system-k3x9q0ab/*");
     expect(screen.getByTestId("billing-export-state")).toHaveAttribute("data-state", "not_configured");
+    expect(screen.getByTestId("setting-state-billing-export")).toHaveTextContent("Not configured");
+  });
+
+  it("opens on the setup steps when a Vault page links to it, and stays short otherwise", async () => {
+    window.history.replaceState({}, "", "/system#billing-export");
+    try {
+      renderSystemSection(defaultBillingExport);
+      expect(await screen.findByTestId("billing-setup")).toBeVisible();
+      cleanup();
+      window.history.replaceState({}, "", "/system");
+      renderSystemSection(defaultBillingExport);
+      expect(await screen.findByTestId("billing-setup")).not.toBeVisible();
+    } finally { window.history.replaceState({}, "", "/"); }
   });
 
   it("once read: every Vault and the installation rows per month", async () => {
@@ -128,6 +141,7 @@ describe("Billing export on the System page", () => {
     });
     const period = await screen.findByTestId("billing-period-2026-11");
     expect(plain(period.textContent)).toContain("Total $7.84");
+    expect(screen.getByTestId("setting-state-billing-export")).toHaveTextContent("$7.84 in November 2026");
     const rows = within(period).getAllByTestId("billing-row").map((row) => plain(row.textContent));
     expect(rows[0]).toContain("Documenti$2.20");
     expect(rows[1]).toContain("Installation · shared bucket of older Vaults paolo-archive$3.00");

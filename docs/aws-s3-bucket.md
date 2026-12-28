@@ -300,7 +300,7 @@ an application migration or preflight.
 
 ### Retrying historical failed uploads (#461)
 
-**General → Retry failed uploads** selects all Vaults; the same action in
+**System → Failed uploads** selects all Vaults; the same action in
 **Vault settings** selects only that Vault. `POST /api/upload/retry-failed`
 is the global scope;
 `POST /api/vaults/{vault_id}/upload/retry-failed` is one Vault. A repeat click safely returns zero when

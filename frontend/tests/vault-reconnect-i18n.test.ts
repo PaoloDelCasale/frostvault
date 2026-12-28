@@ -26,10 +26,8 @@ describe("Reconnect and installation kit English/Italian contract", () => {
     expect(itMessages["general.reconnect_scan_warning"]).toMatch(/scansiona tutta la cartella.*non carica/i);
     expect(en["general.reconnect_scan_warning.details"]).toMatch(/conflicts.*never uploaded/i);
     expect(itMessages["general.reconnect_scan_warning.details"]).toMatch(/conflitti.*mai caricati/i);
-    expect(en["recovery_kit.help"]).toMatch(/no catalog/i);
-    for (const form of ["one", "other"]) {
-      expect(en[`recovery_kit.restore_warning_${form}`]).toContain("{date}");
-      expect(en[`recovery_kit.restore_warning_${form}`]).toContain("{count}");
-    }
+    expect(en["recovery_kit.help.details"]).toMatch(/neither the catalog nor AWS credentials/i);
+    expect(en["recovery_kit.restore_warning"]).toContain("{date}");
+    for (const form of ["one", "other"]) expect(en[`recovery_kit.restore_warning.details_${form}`]).toContain("{count}");
   });
 });

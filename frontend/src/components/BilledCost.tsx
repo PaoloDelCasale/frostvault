@@ -1,5 +1,6 @@
 /* eslint-disable react-refresh/only-export-components -- shared Billed Cost helpers live with their components. */
 import type { BillingExportStatus, VaultBilledCost } from "@/api";
+import { MoreDetails } from "@/components/MoreDetails";
 import { useI18n } from "@/i18n";
 import { formatDate, formatDateTime, formatMoney } from "@/lib/format";
 
@@ -76,6 +77,10 @@ function billingBucketPolicy(bucket: string): string {
   }, null, 2);
 }
 
+/** The CUR 2.0 columns FrostVault reads (docs/billed-cost.md). */
+const BILLING_COLUMNS = ["resource_id", "unblended_cost", "net_unblended_cost", "currency_code", "usage_type", "operation", "product_code", "usage_end_date", "line_item_type"]
+  .map((name) => `line_item_${name}`);
+
 /** The one-time steps in the AWS Billing console (docs/billed-cost.md). */
 export function BillingSetupSteps({ bucket, prefix }: { bucket: string | null; prefix: string }) {
   const { t } = useI18n();
@@ -86,10 +91,15 @@ export function BillingSetupSteps({ bucket, prefix }: { bucket: string | null; p
       {(["open", "type", "table", "columns", "format", "bucket", "prefix", "create"] as const).map((step) =>
         <li key={step}>{t(`billed_cost.setup_${step}`, { bucket: name, prefix: folder })}</li>)}
     </ol>
-    <p className="text-muted">{t("billed_cost.setup_policy")}</p>
-    <details className="text-muted"><summary className="min-h-11 w-fit cursor-pointer py-2 font-semibold text-ink">{t("billed_cost.setup_policy_show")}</summary>
+    <MoreDetails label={t("billed_cost.setup_columns_show")}>
+      <ul className="font-mono text-xs">{BILLING_COLUMNS.map((column) => <li key={column}>{column}</li>)}</ul>
+    </MoreDetails>
+    <p>{t("billed_cost.setup_policy")}</p>
+    <MoreDetails label={t("billed_cost.setup_policy_show")}>
+      <p>{t("billed_cost.setup_policy.details")}</p>
       <pre className="overflow-x-auto rounded-card border border-line bg-canvas p-3 text-xs" data-testid="billing-policy">{billingBucketPolicy(name)}</pre>
-    </details>
+    </MoreDetails>
     <p className="text-muted">{t("billed_cost.setup_cost")}</p>
+    <MoreDetails label={t("ui.more_details")}>{t("billed_cost.setup_cost.details")}</MoreDetails>
   </div>;
 }
