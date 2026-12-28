@@ -190,7 +190,7 @@ export function OverviewPage({ vaults, overview }: { vaults: VaultListItem[]; ov
           detail={problems ? <a href="/problems" className="font-semibold text-ink underline">{t("overview.tile_problems_link")}</a> : t("overview.tile_problems_none")} />
         <Tile testId="tile-cost" icon={<Euro className="size-4" />} label={t("overview.tile_cost", { month: overview?.month?.replace("-", NON_BREAKING_HYPHEN) ?? "—" })}
           value={overview ? money(overview.monthly_estimate) : "—"}
-          detail={<>{overview ? <span title={t("essential.estimate_caveat")}>{overview.previous_month_delta === null ? t("essential.no_comparison")
+          detail={<>{overview ? <span title={t("essential.estimate_note")}>{overview.previous_month_delta === null ? t("essential.no_comparison")
             : t("essential.month_delta", { cost: money(overview.previous_month_delta, true) })}</span> : null}
           {billed && <span className="block" data-testid="tile-cost-billed">{t("billed_cost.overview_billed", { month: formatMonth(billed.period, locale), cost: billedMoney(billed.vaults_total, billing.data?.currency, locale) })}</span>}</>} />
       </section>
@@ -226,7 +226,7 @@ export function OverviewPage({ vaults, overview }: { vaults: VaultListItem[]; ov
             </span>
           </a></li>)}</ul>
         </div>
-        <p className="text-xs text-muted">{t("essential.estimate_caveat")}</p>
+        <p className="text-xs text-muted">{t("essential.estimate_note")}</p>
       </section>
     </>}
 

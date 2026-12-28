@@ -4,9 +4,11 @@ import type { CloudDeletionPreview, CloudDeletionSettings } from "@/api";
 import { Dialog } from "@/components/Dialog";
 import { FormField, FormInput } from "@/components/FormField";
 import { MinimumStorageNote } from "@/components/MinimumStorageNote";
+import { MoreDetails } from "@/components/MoreDetails";
 import { RetentionLockNote } from "@/components/RetentionLockNote";
 import { Button } from "@/components/ui/button";
 
+import { minimumStorageDetails } from "@/lib/minimumStorage";
 import { formatBytes, pickDurationUnit } from "@/lib/format";
 
 type Translate = (key: string, params?: Record<string, string | number>) => string;
@@ -50,9 +52,9 @@ function DeletionSummary({ preview, t }: { preview: CloudDeletionPreview; t: Tra
       <dd><strong className="font-bold text-ink tabular-nums">{t("ui.cloud_purge_no_local_copy", { count: excluded })}</strong>{" "}
         <span className="text-muted">({t("ui.cloud_purge_excluded_note")})</span></dd>
     </div> : null}
-    {selection ? <div className={row} data-testid="cloud-purge-skipped">
+    {selection && reasons.length ? <div className={row} data-testid="cloud-purge-skipped">
       <dt className="text-muted">{t("ui.cloud_purge_row_skipped")}</dt>
-      <dd className="font-bold text-ink tabular-nums">{reasons.length ? reasons.join(", ") : t("ui.cloud_purge_none")}</dd>
+      <dd className="font-bold text-ink tabular-nums">{reasons.join(", ")}</dd>
     </div> : null}
   </dl>;
 }
@@ -117,12 +119,16 @@ export function CloudPurgeDialog({
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (busy || previewing || !reason.trim() || confirmation !== vaultName || !preview || !preview.object_count) return;
+    if (busy || previewing || confirmation !== vaultName || !preview || !preview.object_count) return;
     onConfirm({
       reason: reason.trim(),
       confirmation,
     });
   }
+
+  const details = preview && !previewing && preview.object_count > 0
+    ? [...minimumStorageDetails(preview.minimum_storage, t, "files"), ...(preview.retention_lock?.locked_count ? [t("retention_lock.estimate")] : [])]
+    : [];
 
   return (
     <Dialog
@@ -136,9 +142,6 @@ export function CloudPurgeDialog({
       <form className="grid gap-3" onSubmit={handleSubmit} data-testid="cloud-purge-form">
         <p className="break-all text-sm font-semibold text-ink" data-testid="cloud-purge-scope">
           {t("ui.cloud_purge_scope", { scope: `${path}${isDirectory ? "/" : ""}` })}
-        </p>
-        <p className="text-sm text-muted" data-testid="cloud-purge-local-note">
-          {t("ui.cloud_purge_local_note")}
         </p>
         {onDuplicatesOnlyChange ? (
           <label className="flex min-h-11 items-start gap-3 text-sm" htmlFor={`${id}-duplicates`}>
@@ -166,23 +169,12 @@ export function CloudPurgeDialog({
         {preview && !previewing && preview.object_count > 0 ? <MinimumStorageNote amount={preview.minimum_storage} t={t} testId="cloud-purge-minimum" /> : null}
         {preview && !previewing && preview.object_count > 0 ? <RetentionLockNote amount={preview.retention_lock} t={t} testId="cloud-purge-retention-lock" /> : null}
         {settings?.purge_delay_seconds != null ? (
-          <p className="text-sm text-muted" data-testid="cloud-purge-delay">
+          <p className="text-sm font-semibold" data-testid="cloud-purge-delay">
             {t("ui.cloud_purge_delay", {
               delay: formatDelay(settings.purge_delay_seconds, t),
             })}
           </p>
         ) : null}
-        <FormField label={t("ui.cloud_purge_reason")} htmlFor={`${id}-reason`}>
-          <FormInput
-            id={`${id}-reason`}
-            value={reason}
-            onChange={(event) => setReason(event.target.value)}
-            disabled={busy}
-            required
-            minLength={1}
-            data-testid="cloud-purge-reason"
-          />
-        </FormField>
         <FormField
           label={t("ui.cloud_purge_confirm_label", { vault: vaultName })}
           htmlFor={`${id}-confirm`}
@@ -198,6 +190,20 @@ export function CloudPurgeDialog({
             placeholder={vaultName}
           />
         </FormField>
+        <MoreDetails label={t("ui.more_details")} testId="cloud-purge-details">
+          <p data-testid="cloud-purge-local-note">{t("ui.cloud_purge_local_note")}</p>
+          {details.map((line) => <p key={line}>{line}</p>)}
+          <FormField label={t("ui.cloud_purge_reason")} htmlFor={`${id}-reason`}>
+            <FormInput
+              id={`${id}-reason`}
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              disabled={busy}
+              maxLength={500}
+              data-testid="cloud-purge-reason"
+            />
+          </FormField>
+        </MoreDetails>
         {error ? (
           <p role="alert" className="text-sm font-semibold text-destructive" data-testid="cloud-purge-error">
             {error}
@@ -217,7 +223,7 @@ export function CloudPurgeDialog({
             type="submit"
             variant="danger"
             className="min-h-11 min-w-0 shrink whitespace-normal text-center"
-            disabled={busy || previewing || !preview || !preview.object_count || !reason.trim() || confirmation !== vaultName}
+            disabled={busy || previewing || !preview || !preview.object_count || confirmation !== vaultName}
             aria-busy={busy || undefined}
             data-testid="cloud-purge-submit"
           >

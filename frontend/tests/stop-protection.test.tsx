@@ -36,35 +36,34 @@ function setup(props: { onOpenChange?: (open: boolean) => void; onCompleted?: ()
 }
 
 describe("stop folder protection (#428)", () => {
-  it("defaults to keep, never offers local removal, and requires the exact folder name", async () => {
+  it("defaults to keep, never offers local removal, and requires the exact Vault name but no reason", async () => {
     const user = userEvent.setup(); setup();
-    const choice = await screen.findByRole("combobox", { name: "Cloud copy" });
+    const choice = await screen.findByRole("combobox", { name: "What to do with the cloud copies" });
     expect(choice).toHaveValue("keep");
     expect(screen.queryByText(/remove local copies/i)).not.toBeInTheDocument();
     const button = screen.getByRole("button", { name: "Stop protecting this Vault" });
     expect(button).toBeDisabled();
-    await user.type(screen.getByLabelText("Reason"), "Stop protection deliberately");
-    await user.type(screen.getByLabelText("Type the exact folder name (Photos)"), "photos");
+    await user.type(screen.getByLabelText("Type the Vault name to confirm: Photos"), "photos");
     expect(button).toBeDisabled();
-    await user.clear(screen.getByLabelText("Type the exact folder name (Photos)"));
-    await user.type(screen.getByLabelText("Type the exact folder name (Photos)"), "Photos");
+    await user.clear(screen.getByLabelText("Type the Vault name to confirm: Photos"));
+    await user.type(screen.getByLabelText("Type the Vault name to confirm: Photos"), "Photos");
     await waitFor(() => expect(button).toBeEnabled());
   });
 
   it("explains seven-day Cloud-only deletion and cancellation keeps cloud without resuming protection", async () => {
     const user = userEvent.setup(); const calls = setup();
     await user.selectOptions(await screen.findByRole("combobox"), "delete");
-    expect(screen.getByText(/Only Cloud-only files can be deleted/)).toBeInTheDocument();
-    await user.type(screen.getByLabelText("Type the exact folder name (Photos)"), "Photos");
-    await user.type(screen.getByLabelText("Reason"), "Deliberate deletion");
+    expect(screen.getByText("The cloud copies are lost for good. You have seven days to cancel.")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Type the Vault name to confirm: Photos"), "Photos");
+    await user.type(screen.getByLabelText("Reason (optional)"), "Deliberate deletion");
     await user.click(screen.getByRole("button", { name: "Stop protecting this Vault" }));
     await screen.findByTestId("stop-protection-status");
     expect(calls.find((c) => c.method === "POST")?.body).toEqual({ cloud_disposition: "delete", confirmation: "Photos", reason: "Deliberate deletion" });
-    expect(screen.getByText(`Deletion cannot begin before ${formatDateTime("2026-11-12T12:00:00+00:00")}.`)).toBeInTheDocument();
+    expect(screen.getByText(`The deletion starts on ${formatDateTime("2026-11-12T12:00:00+00:00")}, not before.`)).toBeInTheDocument();
     expect(screen.queryByText(/2026-11-12T12/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Delete now" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Cancel deletion and keep cloud copies" }));
-    await screen.findByText("Protection stopped. The local folder is released.");
+    await screen.findByText("Protection stopped. Another Vault can now use the local folder.");
     expect(calls.some((c) => c.url === "/api/vaults/1/stop-protection/cancel-deletion")).toBe(true);
   });
 
@@ -72,8 +71,8 @@ describe("stop folder protection (#428)", () => {
     const user = userEvent.setup(); const onOpenChange = vi.fn(); const onCompleted = vi.fn();
     setup({ onOpenChange, onCompleted });
     await user.selectOptions(await screen.findByRole("combobox"), "delete");
-    await user.type(screen.getByLabelText("Type the exact folder name (Photos)"), "Photos");
-    await user.type(screen.getByLabelText("Reason"), "Deliberate deletion");
+    await user.type(screen.getByLabelText("Type the Vault name to confirm: Photos"), "Photos");
+    await user.type(screen.getByLabelText("Reason (optional)"), "Deliberate deletion");
     await user.click(screen.getByRole("button", { name: "Stop protecting this Vault" }));
     const status = await screen.findByTestId("stop-protection-status");
     expect(status).toHaveTextContent(formatDateTime("2026-11-12T12:00:00+00:00"));
@@ -87,14 +86,13 @@ describe("stop folder protection (#428)", () => {
   it("disables cloud deletion before confirmation while files are still present on the server (#715)", async () => {
     const user = userEvent.setup(); const calls = setup({ status: { ...initial, local_files_blocking_cloud_delete: 3 } });
     const notice = await screen.findByTestId("stop-delete-unavailable");
-    expect(notice).toHaveTextContent("Deleting from the cloud is unavailable: 3 files are still present on the server.");
-    expect(notice).toHaveTextContent("only Cloud-only files can be deleted from the cloud");
-    const choice = screen.getByRole("combobox", { name: "Cloud copy" });
-    expect(screen.getByRole("option", { name: "Delete from cloud after seven days" })).toBeDisabled();
+    expect(notice).toHaveTextContent("You cannot delete the cloud copies while 3 files are still on the server.");
+    const choice = screen.getByRole("combobox", { name: "What to do with the cloud copies" });
+    expect(screen.getByRole("option", { name: "Delete them after seven days" })).toBeDisabled();
     await user.selectOptions(choice, "delete");
     expect(choice).toHaveValue("keep");
-    await user.type(screen.getByLabelText("Type the exact folder name (Photos)"), "Photos");
-    await user.type(screen.getByLabelText("Reason"), "Folder retired");
+    await user.type(screen.getByLabelText("Type the Vault name to confirm: Photos"), "Photos");
+    await user.type(screen.getByLabelText("Reason (optional)"), "Folder retired");
     await user.click(screen.getByRole("button", { name: "Stop protecting this Vault" }));
     await screen.findByTestId("stop-protection-status");
     expect(calls.find((c) => c.method === "POST")?.body).toEqual({ cloud_disposition: "keep", confirmation: "Photos", reason: "Folder retired" });
@@ -102,8 +100,8 @@ describe("stop folder protection (#428)", () => {
 
   it("offers cloud deletion when every file is Cloud-only", async () => {
     setup();
-    await screen.findByRole("combobox", { name: "Cloud copy" });
-    await waitFor(() => expect(screen.getByRole("option", { name: "Delete from cloud after seven days" })).toBeEnabled());
+    await screen.findByRole("combobox", { name: "What to do with the cloud copies" });
+    await waitFor(() => expect(screen.getByRole("option", { name: "Delete them after seven days" })).toBeEnabled());
     expect(screen.queryByTestId("stop-delete-unavailable")).not.toBeInTheDocument();
   });
 });

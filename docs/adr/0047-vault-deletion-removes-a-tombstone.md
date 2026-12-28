@@ -70,3 +70,8 @@ projected into a colder class whose transition is due but not observed: the
 lifecycle has no noncurrent-version transitions, so a superseded version
 stays in its recorded class.
 
+## Amendment (#905, 2026-12-28)
+
+The reason is optional. A request without one records NULL in `vault_deletions.reason` and
+in the audit; the exact name, the fresh reauthentication and the cancellable
+seven-day delay are unchanged.

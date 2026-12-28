@@ -150,7 +150,7 @@ class CloudDeletionPreviewRequest(BaseModel):
 
 class CloudPurgeRequest(CloudDeletionPreviewRequest):
     confirmation: str = Field(min_length=1, max_length=200)
-    reason: str = Field(min_length=1, max_length=500)
+    reason: str | None = Field(default=None, max_length=500)
     # The preview's fingerprint; required for any selection but one exact file.
     fingerprint: str | None = Field(default=None, max_length=128)
 

@@ -75,7 +75,8 @@ class CloudPurgeCase(fixtures.UploadWorkerCase):
         return str(file_id)
 
     def schedule(self, paths=("report.txt",), *, requested_at: str = PAST,
-                 is_directory: bool = False, **selection) -> cloud_deletion.ScheduledDeletion:
+                 is_directory: bool = False, reason: str | None = "no longer needed",
+                 **selection) -> cloud_deletion.ScheduledDeletion:
         """Confirm what a fresh preview lists (a selection needs its fingerprint, #723)."""
         fingerprint = None
         try:
@@ -89,7 +90,7 @@ class CloudPurgeCase(fixtures.UploadWorkerCase):
             return cloud_deletion.schedule_cloud_purge(
                 connection, vault_id=2, paths=list(paths), is_directory=is_directory,
                 actor="owner", requested_at=requested_at, confirmation="Docs",
-                reason="no longer needed", fingerprint=fingerprint, **selection)
+                reason=reason, fingerprint=fingerprint, **selection)
 
     def claim_group(self, lead: int) -> dict | None:
         claimed_at = storage.now_iso()
@@ -180,6 +181,25 @@ class CloudPurgeTests(CloudPurgeCase):
             cloud_deletion.schedule_cloud_purge(
                 connection, vault_id=2, paths=["report.txt"], is_directory=False, actor="owner",
                 requested_at=PAST, confirmation="docs", reason="x")
+
+    def test_the_reason_is_optional_but_bounded(self) -> None:
+        """#905: no reason is recorded as missing, in the request and in the audit."""
+        self.cloud_only()
+        with self.assertRaises(cloud_deletion.CloudDeletionError) as refused:
+            self.schedule(reason="x" * 501)
+        self.assertEqual(refused.exception.message_key, "api.cloud_deletion.reason_too_long")
+        scheduled = self.schedule(reason=" ")
+        self.assertEqual(self.rows("SELECT reason FROM cloud_purge_requests WHERE group_id=%s",
+                                   scheduled.group_id), [{"reason": None}])
+        (audit,) = self.rows("SELECT detail FROM audit_events WHERE event='cloud_deletion.requested'")
+        self.assertIsNone(audit["detail"]["reason"])
+
+    def test_protection_stops_without_a_reason(self) -> None:
+        with self.db() as connection:
+            protection_stop.stop_protection(connection, vault_id=2, actor="owner",
+                                            cloud_disposition="keep", confirmation="Docs")
+        (audit,) = self.rows("SELECT detail FROM audit_events WHERE event='folder_protection.stopped'")
+        self.assertIsNone(audit["detail"]["reason"])
 
     def test_elapsed_consent_deletes_exactly_the_current_and_its_row(self) -> None:
         current = self.cloud_only()

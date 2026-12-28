@@ -5681,9 +5681,15 @@
             "title": "Confirmation"
           },
           "reason": {
-            "type": "string",
-            "maxLength": 500,
-            "minLength": 1,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Reason"
           },
           "fingerprint": {
@@ -5702,8 +5708,7 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "confirmation",
-          "reason"
+          "confirmation"
         ],
         "title": "CloudPurgeRequest"
       },
@@ -10888,9 +10893,15 @@
             "title": "Confirmation"
           },
           "reason": {
-            "type": "string",
-            "maxLength": 500,
-            "minLength": 1,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Reason"
           }
         },
@@ -10898,8 +10909,7 @@
         "type": "object",
         "required": [
           "cloud_disposition",
-          "confirmation",
-          "reason"
+          "confirmation"
         ],
         "title": "StopProtectionRequest"
       },
@@ -12531,9 +12541,15 @@
             "title": "Confirmation"
           },
           "reason": {
-            "type": "string",
-            "maxLength": 500,
-            "minLength": 1,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Reason"
           },
           "delete_bucket": {
@@ -12545,8 +12561,7 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "confirmation",
-          "reason"
+          "confirmation"
         ],
         "title": "VaultDeletionRequest"
       },
@@ -12570,7 +12585,14 @@
             "title": "Pending Until"
           },
           "reason": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Reason"
           },
           "attempts": {
@@ -13533,17 +13555,22 @@
             "default": ""
           },
           "reason": {
-            "type": "string",
-            "maxLength": 500,
-            "minLength": 3,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Reason"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "volume_alias",
-          "reason"
+          "volume_alias"
         ],
         "title": "VaultReconnect",
         "description": "Explicitly accept a Source Volume and directory for an existing Vault."

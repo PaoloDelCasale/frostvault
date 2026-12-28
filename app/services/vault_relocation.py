@@ -44,7 +44,7 @@ _runtime_suspended_vaults: set[int] = set()
 # The kind of refusal of each reason that has an Owner-facing message.
 _REASON_CODES = {
     "not_found": "not_found",
-    "reason_required": "invalid",
+    "reason_too_long": "invalid",
     "invalid_path": "invalid",
     "not_directory": "invalid",
     "volume_unavailable": "conflict",
@@ -452,10 +452,11 @@ def upgrade_pending_legacy_root_identities() -> dict[str, int] | None:
     return upgrade_legacy_root_identities()
 
 
-def _clean_reason(reason: str) -> str:
-    value = (reason or "").strip()
-    if len(value) < 3 or len(value) > 500:
-        raise VaultRelocationError("reason_required", "A reason between 3 and 500 characters is required")
+def _clean_reason(reason: str | None) -> str | None:
+    """The reason is optional (#905); None when the Owner gave none."""
+    value = (reason or "").strip() or None
+    if value and len(value) > 500:
+        raise VaultRelocationError("reason_too_long", "The reason is longer than 500 characters")
     return value
 
 
@@ -656,7 +657,7 @@ def _reconnect_vault_root(
     volume_alias: str,
     relative_path: str,
     actor: str,
-    reason: str,
+    reason: str | None = None,
     runtime_busy: bool = False,
     after_update: Callable[[], None] | None = None,
 ) -> dict[str, Any]:

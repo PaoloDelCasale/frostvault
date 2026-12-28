@@ -4,10 +4,12 @@ import { ApiError, vaultApi, type VaultDeletionPreview, type VaultDeletionStatus
 import { Dialog } from "@/components/Dialog";
 import { FormField, FormInput } from "@/components/FormField";
 import { MinimumStorageNote } from "@/components/MinimumStorageNote";
+import { MoreDetails } from "@/components/MoreDetails";
 import { RetentionLockNote } from "@/components/RetentionLockNote";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/lib/errorMessage";
+import { minimumStorageDetails } from "@/lib/minimumStorage";
 import { formatBytes, formatDateTime, formatGroupedCount, formatMoney, formatUtcDate } from "@/lib/format";
 
 const HOUR_MS = 3_600_000;
@@ -32,50 +34,67 @@ function failedLeftovers(failure: Record<string, unknown> | null | undefined): n
     .reduce((sum, key) => sum + (typeof failure[key] === "number" ? failure[key] : 0), 0);
 }
 
-/** What the Owner is about to delete, from a live listing of the whole prefix. */
-function PreviewSummary({ preview, t, locale }: { preview: VaultDeletionPreview; t: Translate; locale: string }) {
-  const money = (value: number) => formatMoney(value, { currency: preview.currency, locale });
+/** What stays, what is lost, what it costs: always visible before the button (#905). */
+function PreviewPoints({ preview, localFiles, delay, t, locale }: {
+  preview: VaultDeletionPreview; localFiles: number; delay?: string; t: Translate; locale: string;
+}) {
+  const lost = preview.byte_count > 0 || preview.version_count > 0;
   return <div className="grid gap-2" data-testid="vault-deletion-preview">
+    <ul className="grid list-disc gap-1.5 pl-5">
+      <li data-testid="vault-deletion-local-note">{localFiles > 0 ? t("vault_deletion.local_files", { count: localFiles }) : t("vault_deletion.local_note")}</li>
+      <li className="font-semibold" data-testid="vault-deletion-lost">{lost ? t("vault_deletion.lost", { size: formatBytes(preview.byte_count, locale) }) : t("vault_deletion.lost_empty")}</li>
+      <li data-testid="vault-deletion-early-cost">{preview.early_deletion_cost > 0
+        ? t("vault_deletion.early_cost", { cost: formatMoney(preview.early_deletion_cost, { currency: preview.currency, locale }) })
+        : t("vault_deletion.no_early_cost")}</li>
+      {delay ? <li data-testid="vault-deletion-delay">{t("vault_deletion.delay", { delay })}</li> : null}
+    </ul>
+    <RetentionLockNote amount={preview.retention_lock} t={t} locale={locale} kind="versions" testId="vault-deletion-retention-lock" />
+  </div>;
+}
+
+/** The live listing behind the points: counts, storage classes and how the cost is worked out. */
+function PreviewDetails({ preview, t, locale }: { preview: VaultDeletionPreview; t: Translate; locale: string }) {
+  const money = (value: number) => formatMoney(value, { currency: preview.currency, locale });
+  // From the Class Entry of each version (#731); a preview stored before it has no counts.
+  const minimum = preview.early_deletion_version_count !== undefined && preview.early_deletion_byte_count !== undefined ? {
+    count: preview.early_deletion_version_count, bytes: preview.early_deletion_byte_count,
+    remaining_cost: preview.early_deletion_cost, savings_from: preview.savings_from, currency: preview.currency,
+    estimated_count: preview.early_deletion_estimated_count,
+    by_storage_class: preview.by_storage_class.filter((entry) => entry.early_deletion_version_count > 0),
+  } : null;
+  return <>
     <p>{t("vault_deletion.preview", {
       objects: t("vault_deletion.objects", { count: preview.object_count }),
       versions: t("vault_deletion.versions", { count: preview.version_count }),
       markers: t("vault_deletion.markers", { count: preview.delete_marker_count }),
       bytes: formatBytes(preview.byte_count, locale),
     })}</p>
-    {preview.multipart_upload_count > 0 ? <p className="text-sm">{t("vault_deletion.uploads", { count: preview.multipart_upload_count })}</p> : null}
-    {preview.by_storage_class.length > 0 ? <div className="overflow-x-auto"><table className="w-full text-sm">
-      <thead className="text-left text-xs text-muted"><tr>
+    {preview.multipart_upload_count > 0 ? <p>{t("vault_deletion.uploads", { count: preview.multipart_upload_count })}</p> : null}
+    {preview.by_storage_class.length > 0 ? <div className="overflow-x-auto"><table className="w-full">
+      <thead className="text-left text-xs"><tr>
         <th scope="col" className="py-1 pr-2">{t("vault_deletion.col_class")}</th>
         <th scope="col" className="py-1 pr-2 text-right">{t("vault_deletion.col_versions")}</th>
         <th scope="col" className="py-1 pr-2 text-right">{t("vault_deletion.col_size")}</th>
         <th scope="col" className="py-1 text-right">{t("vault_deletion.col_early")}</th>
       </tr></thead>
       <tbody>{preview.by_storage_class.map((entry) => <tr key={entry.storage_class} className="border-t border-line">
-        <td className="py-1 pr-2 break-all">{entry.storage_class}</td>
+        <td className="py-1 pr-2 break-words">{t(`storage.${entry.storage_class}`)}</td>
         <td className="py-1 pr-2 text-right tabular-nums">{formatGroupedCount(entry.version_count, locale)}</td>
         <td className="py-1 pr-2 text-right tabular-nums">{formatBytes(entry.byte_count, locale)}</td>
         <td className="py-1 text-right tabular-nums">{entry.early_deletion_version_count ? money(entry.early_deletion_cost) : "—"}</td>
       </tr>)}</tbody>
     </table></div> : null}
-    <p className="font-semibold" data-testid="vault-deletion-early-cost">{preview.early_deletion_cost > 0
-      ? t("vault_deletion.early_cost", { cost: money(preview.early_deletion_cost) })
-      : t("vault_deletion.no_early_cost")}</p>
-    {/* From the Class Entry of each version (#731); a preview stored before it has no counts. */}
-    {preview.early_deletion_version_count !== undefined && preview.early_deletion_byte_count !== undefined ? <MinimumStorageNote t={t} locale={locale}
-      kind="versions" testId="vault-deletion-minimum" amount={{
-        count: preview.early_deletion_version_count, bytes: preview.early_deletion_byte_count,
-        remaining_cost: preview.early_deletion_cost, savings_from: preview.savings_from, currency: preview.currency,
-        estimated_count: preview.early_deletion_estimated_count,
-        by_storage_class: preview.by_storage_class.filter((entry) => entry.early_deletion_version_count > 0),
-      }} /> : null}
-    <p className="text-xs text-muted">{t("vault_deletion.early_help")}</p>
-    <RetentionLockNote amount={preview.retention_lock} t={t} locale={locale} kind="versions" testId="vault-deletion-retention-lock" />
-  </div>;
+    <MinimumStorageNote t={t} locale={locale} testId="vault-deletion-minimum" amount={minimum} />
+    {preview.early_deletion_cost > 0 ? <p>{t("vault_deletion.early_help.details")}</p> : null}
+    {minimumStorageDetails(minimum, t, "versions", locale).map((line) => <p key={line}>{line}</p>)}
+    {preview.retention_lock?.locked_count ? <p>{t("retention_lock.estimate")}</p> : null}
+    <p>{preview.prefix === "" ? t("vault_deletion.scope_bucket.details") : t("vault_deletion.scope.details", { prefix: preview.prefix })}</p>
+  </>;
 }
 
 /**
  * Vault Deletion of a Vault Tombstone (#717, ADR-0047): a live preview of the
- * Vault's whole prefix, the exact name, a reason and a fresh reauthentication,
+ * Vault's whole prefix, the exact name and a fresh reauthentication,
  * then a cancellable seven-day delay; a failure stays visible with a retry.
  */
 export function VaultDeletionDialog({ open, onOpenChange, vaultId, vaultName, onCompleted }: {
@@ -186,7 +205,6 @@ export function VaultDeletionDialog({ open, onOpenChange, vaultId, vaultName, on
     closeLabel={t("ui.close")}
     description={t("vault_deletion.description", { vault: vaultName })}>
     <div className="grid gap-4">
-      <p className="font-semibold" data-testid="vault-deletion-local-note">{t("vault_deletion.local_note")}</p>
       {error ? <p role="alert" className="text-destructive">{error}</p> : null}
       {deleted ? <div className="grid gap-3" data-testid="vault-deletion-deleted">
         <p>{t("vault_deletion.deleted")}</p>
@@ -210,7 +228,10 @@ export function VaultDeletionDialog({ open, onOpenChange, vaultId, vaultName, on
           {request.failure?.reason === "bucket_identity" ? <p>{t("vault_deletion.failed_bucket_identity")}</p> : null}
           <p className="text-sm text-muted">{t("vault_deletion.failed_help")}</p>
         </> : null}
-        {request.preview ? <PreviewSummary preview={request.preview} t={t} locale={locale} /> : null}
+        {request.preview ? <>
+          <PreviewPoints preview={request.preview} localFiles={status?.local_files ?? 0} t={t} locale={locale} />
+          <MoreDetails label={t("ui.more_details")} testId="vault-deletion-details"><PreviewDetails preview={request.preview} t={t} locale={locale} /></MoreDetails>
+        </> : null}
         {request.retryable ? <Button variant="danger" disabled={busy} onClick={() => void act(() => vaultApi(vaultId).retryDeletion())}>
           {t("vault_deletion.retry")}
         </Button> : null}
@@ -220,7 +241,6 @@ export function VaultDeletionDialog({ open, onOpenChange, vaultId, vaultName, on
         <Button variant="secondary" disabled={busy} onClick={() => void load()}>{t("vault_deletion.refresh")}</Button>
         <Button onClick={() => handleOpenChange(false)}>{t("ui.close")}</Button>
       </div> : status ? <form onSubmit={(event) => void submit(event)} className="grid gap-4">
-        {status.local_files > 0 ? <p className="text-sm">{t("vault_deletion.local_files", { count: status.local_files })}</p> : null}
         {preview.state === "loading" ? <p className="text-sm text-muted" role="status">{t("vault_deletion.preview_loading")}</p> : null}
         {preview.state === "failed" ? <div className="grid gap-2" data-testid="vault-deletion-preview-failed">
           <p role="alert" className="text-destructive">{t("vault_deletion.preview_failed")}</p>
@@ -228,9 +248,7 @@ export function VaultDeletionDialog({ open, onOpenChange, vaultId, vaultName, on
           <Button variant="secondary" onClick={() => void loadPreview()}>{t("vault_deletion.preview_retry")}</Button>
         </div> : null}
         {ready ? <>
-          <p className="text-sm">{t("vault_deletion.scope", { prefix: ready.prefix })}</p>
-          <PreviewSummary preview={ready} t={t} locale={locale} />
-          <p className="text-sm">{t("vault_deletion.delay", { delay })}</p>
+          <PreviewPoints preview={ready} localFiles={status.local_files} delay={delay} t={t} locale={locale} />
           {ready.prefix === "" ? <div className="grid gap-1" data-testid="vault-deletion-delete-bucket">
             <label className="flex items-center gap-2">
               <input className="size-5 accent-[var(--green)]" type="checkbox" checked={deleteBucket}
@@ -244,11 +262,14 @@ export function VaultDeletionDialog({ open, onOpenChange, vaultId, vaultName, on
           <FormInput id="vault-deletion-confirmation" value={confirmation} onChange={(event) => setConfirmation(event.target.value)}
             autoComplete="off" maxLength={120} required />
         </FormField>
-        <FormField label={t("vault_deletion.reason")} htmlFor="vault-deletion-reason">
-          <FormInput id="vault-deletion-reason" value={reason} onChange={(event) => setReason(event.target.value)} maxLength={500} required />
-        </FormField>
+        <MoreDetails label={t("ui.more_details")} testId="vault-deletion-details">
+          {ready ? <PreviewDetails preview={ready} t={t} locale={locale} /> : null}
+          <FormField label={t("vault_deletion.reason")} htmlFor="vault-deletion-reason">
+            <FormInput id="vault-deletion-reason" value={reason} onChange={(event) => setReason(event.target.value)} maxLength={500} />
+          </FormField>
+        </MoreDetails>
         <p className="text-sm text-muted">{t("vault_deletion.reauth")}</p>
-        <Button variant="danger" type="submit" disabled={busy || !ready || confirmation !== vaultName || !reason.trim()}>
+        <Button variant="danger" type="submit" disabled={busy || !ready || confirmation !== vaultName}>
           {busy ? t("vault_deletion.submitting") : t("vault_deletion.submit")}
         </Button>
       </form> : null}

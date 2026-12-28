@@ -67,7 +67,7 @@ class VaultReconnect(BaseModel):
 
     volume_alias: str = Field(min_length=1, max_length=120)
     relative_path: str = Field(default="", max_length=1024)
-    reason: str = Field(min_length=3, max_length=500)
+    reason: str | None = Field(default=None, max_length=500)
 
 
 class StopProtectionRequest(BaseModel):
@@ -75,14 +75,14 @@ class StopProtectionRequest(BaseModel):
 
     cloud_disposition: str = Field(pattern="^(keep|delete)$")
     confirmation: str = Field(min_length=1, max_length=120)
-    reason: str = Field(min_length=1, max_length=500)
+    reason: str | None = Field(default=None, max_length=500)
 
 
 class VaultDeletionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     confirmation: str = Field(min_length=1, max_length=120)
-    reason: str = Field(min_length=1, max_length=500)
+    reason: str | None = Field(default=None, max_length=500)
     # «Also delete the bucket», only for a dedicated Vault Bucket (#739).
     delete_bucket: bool = False
 
@@ -461,7 +461,7 @@ class VaultDeletionRequestState(ResponseModel):
     status: Literal["pending", "running", "failed"]
     requested_at: str
     pending_until: str
-    reason: str
+    reason: str | None
     attempts: int
     failed_at: str | None
     failure: dict[str, Any] | None

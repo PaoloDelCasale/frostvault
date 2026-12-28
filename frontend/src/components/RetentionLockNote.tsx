@@ -13,8 +13,8 @@ export type RetentionLockAmount = {
 /**
  * One line where a deletion is decided (#736, ADR-0050): how many files (or
  * versions) a Governance Retention Lock still holds when the deletion runs,
- * and from when they can be deleted. They are deleted from that date, never
- * earlier, and nothing fails meanwhile. Nothing when none is locked.
+ * and from when they are deleted. The dates are estimates: say so in the
+ * details, with `retention_lock.estimate`. Nothing when none is locked.
  */
 export function RetentionLockNote({ amount, t, locale, kind = "files", testId = "retention-lock-note" }: {
   amount: RetentionLockAmount | null | undefined;
@@ -37,7 +37,6 @@ export function RetentionLockNote({ amount, t, locale, kind = "files", testId = 
   };
   return <p className="text-sm" role="note" data-testid={testId}>
     {t(`retention_lock.locked_${kind}`, params)}{" "}
-    {t(from === until ? "retention_lock.deletable_from" : "retention_lock.deletable_between", params)}{" "}
-    <span className="text-muted">{t("retention_lock.estimate")}</span>
+    {t(from === until ? "retention_lock.deletable_from" : "retention_lock.deletable_between", params)}
   </p>;
 }

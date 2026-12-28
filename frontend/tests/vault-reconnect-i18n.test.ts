@@ -22,8 +22,10 @@ describe("Reconnect and installation kit English/Italian contract", () => {
     expect(Object.keys(en).some((key) => key.startsWith("general.relocation") || key === "general.relocate_vault")).toBe(false);
   });
   it("explains full scan, conflicts, non-catalog custody and restore warning", () => {
-    expect(en["general.reconnect_scan_warning"]).toMatch(/full scan.*conflicts/i);
-    expect(itMessages["general.reconnect_scan_warning"]).toMatch(/scansione completa.*conflitti/i);
+    expect(en["general.reconnect_scan_warning"]).toMatch(/scans the whole folder.*nothing is uploaded/i);
+    expect(itMessages["general.reconnect_scan_warning"]).toMatch(/scansiona tutta la cartella.*non carica/i);
+    expect(en["general.reconnect_scan_warning.details"]).toMatch(/conflicts.*never uploaded/i);
+    expect(itMessages["general.reconnect_scan_warning.details"]).toMatch(/conflitti.*mai caricati/i);
     expect(en["recovery_kit.help"]).toMatch(/no catalog/i);
     for (const form of ["one", "other"]) {
       expect(en[`recovery_kit.restore_warning_${form}`]).toContain("{date}");

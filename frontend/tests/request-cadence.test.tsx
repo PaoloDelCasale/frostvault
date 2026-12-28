@@ -111,18 +111,18 @@ describe("request cadence (#800)", () => {
     // Each opening of the dialog reads the state again.
     calls.length = 0;
     fireEvent.click(screen.getByRole("button", { name: "Stop protecting this Vault" }));
-    await screen.findByRole("combobox", { name: "Cloud copy" });
+    await screen.findByRole("combobox", { name: "What to do with the cloud copies" });
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     fireEvent.click(screen.getByRole("button", { name: "Stop protecting this Vault" }));
-    await screen.findByRole("combobox", { name: "Cloud copy" });
+    await screen.findByRole("combobox", { name: "What to do with the cloud copies" });
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(calls).toEqual(["GET /api/vaults/1/stop-protection", "GET /api/vaults/1/stop-protection"]);
 
     calls.length = 0;
     fireEvent.click(screen.getByRole("button", { name: "Reconnect folder" }));
-    const volume = await screen.findByRole("combobox", { name: "Destination Source Volume" });
+    const volume = await screen.findByRole("combobox", { name: "Source Volume" });
     await waitFor(() => expect(volume.querySelectorAll("option")).toHaveLength(2));
     fireEvent.change(volume, { target: { value: "photos" } });
     await screen.findByTestId("source-directory-browser");

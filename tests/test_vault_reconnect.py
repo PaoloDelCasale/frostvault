@@ -115,6 +115,12 @@ class VaultReconnectTests(FrostVaultTestCase):
               patch("app.storage.queue_auto_local_cleanups", return_value=0)):
             return scan_vault(dict(vault or self.row()))
 
+    def test_the_reason_is_optional(self):
+        self.reconnect(reason="  ")
+        with self.database.connect() as connection:
+            event = connection.execute("SELECT detail FROM audit_events WHERE event='vault_folder_reconnected'").fetchone()
+        self.assertIsNone(event["detail"]["reason"])
+
     def test_explicit_different_folder_even_when_old_exists_is_audited(self):
         before = self.row()
         result = self.reconnect()

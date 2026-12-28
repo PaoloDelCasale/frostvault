@@ -2315,7 +2315,7 @@ export interface components {
             /** Confirmation */
             confirmation: string;
             /** Reason */
-            reason: string;
+            reason?: string | null;
             /** Fingerprint */
             fingerprint?: string | null;
         };
@@ -4026,7 +4026,7 @@ export interface components {
             /** Confirmation */
             confirmation: string;
             /** Reason */
-            reason: string;
+            reason?: string | null;
         };
         /** StopProtectionStatus */
         StopProtectionStatus: {
@@ -4570,7 +4570,7 @@ export interface components {
             /** Confirmation */
             confirmation: string;
             /** Reason */
-            reason: string;
+            reason?: string | null;
             /**
              * Delete Bucket
              * @default false
@@ -4589,7 +4589,7 @@ export interface components {
             /** Pending Until */
             pending_until: string;
             /** Reason */
-            reason: string;
+            reason: string | null;
             /** Attempts */
             attempts: number;
             /** Failed At */
@@ -4949,7 +4949,7 @@ export interface components {
              */
             relative_path?: string;
             /** Reason */
-            reason: string;
+            reason?: string | null;
         };
         /** VaultRuntimeStatus */
         VaultRuntimeStatus: {

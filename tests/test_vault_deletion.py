@@ -105,12 +105,13 @@ class VaultDeletionFixture(fixtures.UploadWorkerCase):
     def preview(self) -> dict:
         return vault_deletion.preview(self.provider, self.target())
 
-    def request(self, *, requested_at: str = PAST, confirmation: str = "Docs") -> dict:
+    def request(self, *, requested_at: str = PAST, confirmation: str = "Docs",
+                reason: str | None = "test vault no longer needed") -> dict:
         summary = self.preview()
         with self.db() as connection:
             return vault_deletion.request_deletion(
                 connection, vault_id=2, actor="owner", confirmation=confirmation,
-                reason="test vault no longer needed", preview_summary=summary,
+                reason=reason, preview_summary=summary,
                 requested_at=requested_at)
 
     def run_due(self) -> int:
@@ -238,6 +239,17 @@ class VaultDeletionTests(VaultDeletionFixture):
                 requested_at=PAST, delete_bucket=True)
         self.assertEqual(refused.exception.reason, "shared_bucket")
         self.assertIsNone(self.deletion())
+
+    def test_the_reason_is_optional_but_bounded(self) -> None:
+        """#905: no reason is recorded as missing, in the request and in the audit."""
+        self.stop()
+        with self.assertRaises(vault_deletion.VaultDeletionError) as refused:
+            self.request(reason="x" * 501)
+        self.assertEqual(refused.exception.reason, "reason")
+        self.assertIsNone(self.request(reason="  ")["request"]["reason"])
+        self.assertIsNone(self.deletion()["reason"])
+        (audit,) = self.rows("SELECT detail FROM audit_events WHERE event='folder_protection.vault_deletion_requested'")
+        self.assertIsNone(audit["detail"]["reason"])
 
     def test_the_request_waits_seven_days_and_can_be_cancelled(self) -> None:
         self.stop()
