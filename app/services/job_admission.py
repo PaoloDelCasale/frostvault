@@ -27,6 +27,7 @@ from ..config import settings
 from ..database import db
 from ..errors import DomainError
 from . import catalog_incidents as catalog_incident_service
+from . import display_currency
 from . import notifications as notification_service
 from . import protection_stop as protection_stop_service
 from . import recovery_approval
@@ -35,6 +36,7 @@ from . import vault_locks
 from . import write_access
 from .job_queue import open_job_sql
 from .cost_estimates import CostEstimate, PriceList, estimate_restore_cost, list_prices
+from .display_currency import DisplayCurrency
 from .directory_aggregates import (
     local_copy_is_upload_eligible,
     mark_path_dirty,
@@ -458,10 +460,11 @@ def resolve_directory_restore(
 _RESTORE_ALREADY_REQUESTED = frozenset({"restoring", "available"})
 
 
-def _is_high_impact(size_bytes: int, estimated_cost_eur: float) -> bool:
+def _is_high_impact(size_bytes: int, estimated_cost_eur: float, display: DisplayCurrency) -> bool:
+    """The cost limit is compared with what the Owner reads: Display Currency, VAT included."""
     return is_high_impact_restore(
         size_bytes=size_bytes,
-        estimated_cost_eur=estimated_cost_eur,
+        estimated_cost_eur=display.shown(estimated_cost_eur),
         size_threshold_gib=settings.restore_high_impact_gib,
         cost_threshold_eur=settings.restore_high_impact_eur,
     )
@@ -473,6 +476,7 @@ def recovery_request_impact(
     tier: str | None = None,
     days: int | None = None,
     prices: PriceList | None = None,
+    display: DisplayCurrency = DisplayCurrency(),
 ) -> dict[str, Any]:
     """Price one whole recovery request and decide if it needs Restore Approval.
 
@@ -520,7 +524,7 @@ def recovery_request_impact(
         "size_bytes": size_bytes,
         "estimated_cost_eur": cost,
         "estimated_hours": hours,
-        "high_impact": priced and _is_high_impact(size_bytes, cost),
+        "high_impact": priced and _is_high_impact(size_bytes, cost, display),
         "archived": archived,
         "archived_hours": archived_hours,
     }
@@ -585,10 +589,11 @@ def estimate_recovery(
                 """,
                 [vault_id, *scope_params],
             ).fetchall()
+            display = display_currency.load(connection)
         tier, days = resolve_directory_restore(restore_tier, restore_days)
         # Only new cloud restores are charged; already-requested versions must
         # not inflate the selection's price or approval threshold (#534).
-        impact = recovery_request_impact(classes, tier=tier, days=days)
+        impact = recovery_request_impact(classes, tier=tier, days=days, display=display)
         archived = impact["archived"]
         return {
             "path": logical_path,
@@ -605,6 +610,7 @@ def estimate_recovery(
         }
     with db() as connection:
         versions = FileListing(connection).list_versions(vault_id, logical_path)
+        display = display_currency.load(connection)
     selected = next((row for row in versions if row["recoverable"]), None)
     if selected is None:
         raise AdmissionTargetNotFound("api.admission.no_recoverable_version")
@@ -620,7 +626,7 @@ def estimate_recovery(
     if priced is not None:
         high_impact = (
             (selected.get("restore_state") or "") not in _RESTORE_ALREADY_REQUESTED
-            and _is_high_impact(priced.size_bytes, priced.estimated_cost_eur)
+            and _is_high_impact(priced.size_bytes, priced.estimated_cost_eur, display)
         )
         estimate_payload = {
             "tier": priced.tier,
@@ -677,7 +683,7 @@ def _hold_high_impact_recovery(
         """,
         (job_ids,),
     ).fetchall()
-    impact = recovery_request_impact(rows, prices=prices)
+    impact = recovery_request_impact(rows, prices=prices, display=display_currency.load(connection))
     if not impact["requires_restore"]:
         return impact
     timestamp = _now_iso()

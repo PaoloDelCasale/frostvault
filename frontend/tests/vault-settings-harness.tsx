@@ -107,6 +107,11 @@ export const defaultVaultBilledCost = {
   periods: [] as { period: string; total: number; categories: Record<string, number> }[],
 };
 
+/** How amounts are shown until the Owner changes it: dollars, no VAT (#916). */
+export const defaultDisplayCurrency = {
+  currency: "USD", vat_percent: 0, state: "not_needed", rates: {}, rates_date: null as string | null, currencies: ["EUR", "GBP", "USD"],
+};
+
 /** The System page's view of the same state (#738). */
 export const defaultBillingExport = {
   state: "not_configured",

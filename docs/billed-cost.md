@@ -35,6 +35,29 @@ On the Overview the archived Vaults and the backups have their own rows, and the
 total is the sum of the rows as shown. The previous month is its last weekly
 summary; one sent before v0.26.0 measured less, so there is no comparison with it.
 
+## Display Currency and VAT
+
+AWS lists its prices, and usually bills, in US dollars before tax. **System →
+Currency and VAT** (#916, [ADR-0059](adr/0059-amounts-stay-in-dollars-until-shown.md))
+chooses how every amount is read: a currency among those the European Central
+Bank publishes, and a VAT percentage. It starts at US dollars without VAT. It
+applies to every Cost Estimate, to Billed Costs (whose exact amount stays in the
+details), and to the notifications and emails sent from then on.
+
+The catalog and the API keep AWS's amounts: `currency` names it in every answer,
+and fields named `*_eur` hold US dollars under their historical name. `GET
+/api/display-currency` has the setting and the rates.
+
+While the currency is not the dollar, FrostVault reads
+`https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml` once a day and
+when the setting is saved; the request carries nothing about the installation.
+Without an answer it tries again every hour and keeps the last rates; with none
+yet, amounts stay in dollars, labelled as dollars. The System row says so. A
+server that may not reach that address works in dollars, VAT included.
+
+`RESTORE_HIGH_IMPACT_EUR` is compared with the amount as shown: in the Display
+Currency, VAT included.
+
 ## Set up the export (once)
 
 You need the System Bucket's name: the System page shows it (**System →
@@ -223,7 +246,8 @@ month is still missing from it. Check the export in the AWS Billing console.
   Billed Cost by category, credits and discounts included, with the date of the
   data (AWS lags 24–48 hours and may still adjust a month in the two weeks
   after it ends). Without a readable export: the state and a link to the System
-  page. A Vault in a shared bucket shows only a note pointing to the
+  page. Amounts are in the Display Currency, with the exact ones of the bill in
+  the details. A Vault in a shared bucket shows only a note pointing to the
   installation rows of the System page, like its CloudWatch block.
 - **System → Cost billed by AWS:** the state and, once read, every Vault's and
   installation row's Billed Cost per month, plus the setup steps.

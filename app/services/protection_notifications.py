@@ -14,6 +14,7 @@ from typing import Any, Mapping
 from psycopg.rows import tuple_row
 
 from ..config import settings
+from . import display_currency
 from . import notifications as inbox
 from .operation_policies import (
     AutoUploadPathMatcher, file_is_stable, get_policy, stopped_upload_sql,
@@ -191,6 +192,7 @@ def weekly_summary(connection: Any, *, now: datetime) -> dict[str, Any]:
                                          "AND updated_at >= %s", ((now - timedelta(days=7)).isoformat(),)).fetchone()
     estimate = monthly_estimate(connection, now=now)
     prices = estimate.prices
+    display = display_currency.load(connection)
     problems = connection.execute("SELECT n.event, n.vault_id, v.name AS vault_name, n.body_key, n.message_params "
                                   "FROM notifications n LEFT JOIN vaults v ON v.id=n.vault_id "
                                   "WHERE n.problem_status='open' ORDER BY n.id").fetchall()
@@ -203,9 +205,10 @@ def weekly_summary(connection: Any, *, now: datetime) -> dict[str, Any]:
             "open_problems": len(problems), "problems": [dict(row) for row in problems],
             "freed_files": int(freed["files"]), "freed_bytes": int(freed["bytes"]),
             "cleanup_blocked": int(cleanup_blocked["total"]),
-            # As the Overview shows it; the list-price total is what the next
-            # month is compared with.
-            "monthly_cost_estimate": estimate.shown_total(), "currency": prices.currency,
+            # As the Overview shows it, in the Display Currency of the day; the
+            # list-price total is what the next month is compared with.
+            "monthly_cost_estimate": estimate.shown_total(display.shown),
+            "currency": display.shown_currency(),
             "monthly_estimate_usd": round(estimate.total, 6),
             "cost_disclaimer": prices.assumptions["disclaimer"]}
 

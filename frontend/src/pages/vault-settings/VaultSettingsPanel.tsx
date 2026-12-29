@@ -10,7 +10,8 @@ import { useSavedFlash } from "@/components/useSavedFlash";
 import { Button } from "@/components/ui/button";
 import { UploadRetryActions } from "@/components/UploadRetryActions";
 import { useI18n } from "@/i18n";
-import { formatApproxMoney, formatBytes } from "@/lib/format";
+import { formatBytes } from "@/lib/format";
+import { useMoney } from "@/money";
 import { ReconnectVaultDialog } from "@/pages/general/ReconnectVaultDialog";
 import { CleanupPanel } from "./CleanupPanel";
 import { CloudUsagePanel } from "./CloudUsagePanel";
@@ -66,12 +67,13 @@ function PlanRow({ vaultId, onNotice }: { vaultId: number; onNotice: Notice }) {
 
 function UsageRow({ vaultId }: { vaultId: number }) {
   const { t, locale } = useI18n();
+  const { approx } = useMoney(locale);
   const rowState = useRowState();
   const read = useQuery({ queryKey: apiQueryKeys.cloudUsage(vaultId), queryFn: () => vaultApi(vaultId).cloudUsage(), retry: false });
   const estimate = read.data?.estimate;
   return <SettingsRow id="usage" title={t("cloud_usage.title")} summary={t("cloud_usage.summary")}
     {...rowState(read.isError, !estimate ? null : estimate.versions === 0 ? t("settings.state_empty") : t("settings.state_usage", {
-      size: formatBytes(estimate.bytes, locale), cost: formatApproxMoney(estimate.monthly_cost, { currency: estimate.currency, locale }),
+      size: formatBytes(estimate.bytes, locale), cost: approx(estimate.monthly_cost, { currency: estimate.currency }),
     }))}>
     <CloudUsagePanel vaultId={vaultId} />
   </SettingsRow>;

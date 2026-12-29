@@ -118,6 +118,7 @@ from .services import vault_deletion as vault_deletion_service
 from .services import duplicate_cleanup as duplicate_cleanup_service
 from .services import mirror_cleanup as mirror_cleanup_service
 from .services import bucket_metrics as bucket_metrics_service
+from .services import display_currency as display_currency_service
 from .services import background_scheduler, filesystem_watcher, periodic_workers
 from .services.shutdown import (
     WORKER_DRAIN_SECONDS, OperationCancelled, WorkerStopping, shutdown_state,
@@ -7057,6 +7058,14 @@ def read_billed_cost_once() -> None:
         worker_error_store.log_worker_error("billed_cost", exc)
 
 
+def read_exchange_rates_once() -> None:
+    """Read the ECB rates when they are due (#916); an unusable catalog is only logged."""
+    try:
+        display_currency_service.run_due(db)
+    except Exception as exc:  # noqa: BLE001 - logged, retried at the next poll
+        worker_error_store.log_worker_error("exchange_rates", exc)
+
+
 def ensure_vault_buckets_once() -> None:
     """Resume every due Vault Bucket creation (#735).
 
@@ -7284,6 +7293,12 @@ _SCHEDULED_WORKERS = (
     periodic_workers.PeriodicWorker(
         "billed_cost", (lambda: read_billed_cost_once(),),
         lambda: BILLED_COST_POLL_SECONDS, own_health=True,
+    ),
+    # Exchange rates of the Display Currency (#916): read once a day, and only
+    # while it is not the dollar. Never a Problem: the System page shows it.
+    periodic_workers.PeriodicWorker(
+        "exchange_rates", (lambda: read_exchange_rates_once(),),
+        lambda: display_currency_service.POLL_SECONDS, own_health=True,
     ),
 )
 

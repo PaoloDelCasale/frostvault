@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { recoveryTimeline } from "@/pages/archive/recoveryLabel";
 import { errorMessage } from "@/lib/errorMessage";
-import { formatEur } from "@/lib/format";
+import { useMoney } from "@/money";
 
 type Props = { vaultId: number; moves?: boolean; t: (key: string, params?: Record<string, string | number>) => string };
 
@@ -16,6 +16,7 @@ export function ActiveOperations(props: Props) {
 
 function ActiveOperationsPage({ vaultId, moves = false, t }: Props) {
   const client = useQueryClient();
+  const { money } = useMoney();
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [stopWaiting, setStopWaiting] = useState<{ id: string; days?: number | null } | null>(null);
@@ -42,7 +43,7 @@ function ActiveOperationsPage({ vaultId, moves = false, t }: Props) {
         // Hours of cloud restore: say what is awaited and until when, not a 0% bar (#646).
         ? [t("operation.restoring"), ...(job.item_count > 1 ? [`${job.completed_count}/${job.item_count}`] : []), ...recoveryTimeline({ requested_at: job.requested_at, tier: job.restore_tier, ready_by: job.ready_by }, t)].join(" · ")
         : `${t(`operation.${job.status}`)} · ${job.completed_count}/${job.item_count} · ${Math.round(job.percent)}%`}</p>
-      {job.status === "pending_approval" && <><p>{t("essential.approval_cost", { cost: formatEur(job.estimated_cost_eur), hours: job.estimated_hours ?? "—" })}</p><Button disabled={busy !== null} onClick={() => void mutate(job.id, job.action, true)}>{t("ui.approve_restore")}</Button></>}
+      {job.status === "pending_approval" && <><p>{t("essential.approval_cost", { cost: money(job.estimated_cost_eur), hours: job.estimated_hours ?? "—" })}</p><Button disabled={busy !== null} onClick={() => void mutate(job.id, job.action, true)}>{t("ui.approve_restore")}</Button></>}
       {job.action === "recover" && job.status === "restoring"
         ? <Button variant="secondary" disabled={busy !== null} onClick={() => setStopWaiting({ id: job.id, days: job.restore_days })}>{t("recovery.stop_waiting")}</Button>
         : <Button variant="secondary" disabled={busy !== null} onClick={() => void mutate(job.id, job.action)}>{t("ui.cancel")}</Button>}

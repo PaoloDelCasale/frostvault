@@ -7,7 +7,6 @@ import {
   formatCount,
   formatDate,
   formatDateTime,
-  formatEur,
   formatMoney,
   pickDurationUnit,
 } from "@/lib/format";
@@ -72,7 +71,7 @@ describe("formatCompactCount", () => {
   });
 });
 
-describe("formatEur", () => {
+describe("formatMoney", () => {
   it.each([
     [0.270513, "en", "€0.27"],
     [0.03717, "en", "€0.04"],
@@ -82,22 +81,22 @@ describe("formatEur", () => {
     [0.01, "en", "€0.01"],
     [1234.5, "en", "€1,234.50"],
   ] as const)("formats %s in %s as %s", (value, locale, expected) => {
-    expect(formatEur(value, locale)).toBe(expected);
+    expect(formatMoney(value, { currency: "EUR", locale })).toBe(expected);
   });
 
   it("formats other currencies, signed deltas and missing amounts", () => {
     expect(formatMoney(3.42, { currency: "USD", locale: "en" })).toBe("$3.42");
-    expect(formatMoney(3.42, { locale: "it" })).toMatch(/^3,42\s€$/);
-    expect(formatMoney(1.5, { locale: "en", signed: true })).toBe("+€1.50");
-    expect(formatMoney(-1.5, { locale: "en", signed: true })).toBe("-€1.50");
-    expect(formatMoney(0, { locale: "en", signed: true })).toBe("€0.00");
+    expect(formatMoney(3.42, { currency: "EUR", locale: "it" })).toMatch(/^3,42\s€$/);
+    expect(formatMoney(1.5, { locale: "en", signed: true })).toBe("+$1.50");
+    expect(formatMoney(-1.5, { locale: "en", signed: true })).toBe("-$1.50");
+    expect(formatMoney(0, { locale: "en", signed: true })).toBe("$0.00");
     expect(formatMoney(null)).toBe("—");
-    expect(formatMoney("0.5", { locale: "en" })).toBe("€0.50");
+    expect(formatMoney("0.5", { locale: "en" })).toBe("$0.50");
   });
 
   it("uses the Italian decimal comma and trailing symbol", () => {
-    expect(formatEur(0.270513, "it")).toMatch(/^0,27\s€$/);
-    expect(formatEur(0.00002, "it")).toMatch(/^< 0,01\s€$/);
+    expect(formatMoney(0.270513, { currency: "EUR", locale: "it" })).toMatch(/^0,27\s€$/);
+    expect(formatMoney(0.00002, { currency: "EUR", locale: "it" })).toMatch(/^< 0,01\s€$/);
   });
 });
 

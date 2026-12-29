@@ -151,6 +151,13 @@ def format_bytes(value: Any, locale: str | None = None) -> str:
     return f"{localized_digits(digits, locale)} {_BYTE_UNITS[index]}"
 
 
+# The symbols the SPA shows (``Intl.NumberFormat``); any other currency reads as its code.
+_CURRENCY_SYMBOLS = {
+    "en": {"EUR": "€", "USD": "$", "GBP": "£"},
+    "it": {"EUR": "€", "GBP": "£"},
+}
+
+
 def format_money(value: Any, locale: str | None = None, currency: str = "EUR") -> str:
     """Two-decimal amount as the SPA shows it: ``€1,234.56`` / ``1.234,56 €``.
 
@@ -166,11 +173,12 @@ def format_money(value: Any, locale: str | None = None, currency: str = "EUR") -
     shown = Decimal("0.01") if subcent else amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     digits = localized_digits(f"{abs(shown):,.2f}", locale)
     sign = "-" if shown < 0 else ""
-    symbol = "€" if currency == "EUR" else None
-    if normalize_locale(locale) == "it":
+    language = normalize_locale(locale)
+    symbol = _CURRENCY_SYMBOLS.get(language, _CURRENCY_SYMBOLS["en"]).get(currency)
+    if language == "it":
         money = f"{sign}{digits} {symbol or currency}"
     else:
-        money = f"{sign}{symbol}{digits}" if symbol else f"{sign}{digits} {currency}"
+        money = f"{sign}{symbol}{digits}" if symbol else f"{sign}{currency} {digits}"
     return f"< {money}" if subcent else money
 
 

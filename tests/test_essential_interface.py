@@ -8,6 +8,7 @@ from app import main
 from app.routes import deps
 from app.services.file_listing import FileListing
 from app.services import job_admission
+from app.services.display_currency import DisplayCurrency
 from app.services.notification_links import notification_path, notification_url
 from app.services.operation_policies import OperationPolicy
 from tests.fixtures import http_client
@@ -65,7 +66,8 @@ class EssentialInterfaceTests(unittest.TestCase):
             {"storage_class": "DEEP_ARCHIVE", "bytes": 1024**3},
             {"storage_class": "STANDARD", "bytes": 12},
         ]
-        with patch.object(job_admission, "db", lambda: self.connection(connection)):
+        with (patch.object(job_admission, "db", lambda: self.connection(connection)),
+              patch.object(job_admission.display_currency, "load", return_value=DisplayCurrency())):
             preview = job_admission.estimate_recovery(2, path="photos", is_directory=True, restore_tier="Bulk")
         self.assertTrue(preview["requires_restore"])
         self.assertIsNone(preview["archive_version_id"])

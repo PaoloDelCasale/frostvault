@@ -21,8 +21,8 @@ that can be chosen.
 - **One installation-wide setting** on the System page: a currency among those
   the European Central Bank publishes, and a VAT percentage. The default is US
   dollars and no VAT, which is exactly the AWS list price.
-- **ECB daily reference rates**, read at most once a day off the request path
-  and only when the Display Currency is not the dollar. The last rate is stored
+- **ECB daily reference rates**, read once a day by a worker and when the
+  setting is saved, only while the Display Currency is not the dollar. The last rate is stored
   with its date and used while the ECB does not answer. With no rate yet,
   amounts are shown in dollars, labelled as dollars.
 - **The Restore Approval threshold** (`RESTORE_HIGH_IMPACT_EUR`) is compared

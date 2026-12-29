@@ -20,6 +20,7 @@ import { createTestQueryClient, renderWithQueryClient } from "./support/queryCli
 import {
   createVaultAccessFetch,
   defaultBillingExport,
+  defaultDisplayCurrency,
   loadCatalog,
   renderVaultAccess,
 } from "./vault-settings-harness";
@@ -137,12 +138,14 @@ describe("request cadence (#800)", () => {
       "/api/general/metadata-backups": { status: { last_status: "never", last_run: null, succeeded_count: 0, failed_count: 0 }, runs: [] },
       "/api/general/source-volumes": { items: [] },
       "/api/billing-export": defaultBillingExport,
+      "/api/display-currency": defaultDisplayCurrency,
     });
     vi.useFakeTimers();
     renderWithQueryClient(<I18nProvider><GeneralPage /></I18nProvider>);
     for (let tick = 0; tick < 5; tick++) await act(async () => { await vi.advanceTimersByTimeAsync(10); });
     expect(sorted(calls)).toEqual([
       "GET /api/billing-export",
+      "GET /api/display-currency",
       "GET /api/general/metadata-backups",
       "GET /api/general/source-volumes",
       "GET /api/recovery-kit",
@@ -178,12 +181,14 @@ describe("request cadence (#800)", () => {
       "/api/vaults/1/files": { items: [], total: 0 },
       "/api/notifications": { items: [], unread_count: 0 },
       "/api/vaults/1/jobs": { groups: [] },
+      "/api/display-currency": defaultDisplayCurrency,
     });
     const client = createTestQueryClient();
     renderWithQueryClient(<I18nProvider><ThemeProvider><App /></ThemeProvider></I18nProvider>, { client });
     await screen.findByTestId("file-list-empty");
     await settle();
     expect(sorted(calls)).toEqual([
+      "GET /api/display-currency",
       "GET /api/general",
       "GET /api/general/vaults",
       "GET /api/me",

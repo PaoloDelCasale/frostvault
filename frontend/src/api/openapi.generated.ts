@@ -1696,6 +1696,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/display-currency": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Display Currency Status */
+        get: operations["display_currency_status_api_display_currency_get"];
+        /**
+         * Update Display Currency
+         * @description Save the setting, then read the rates at once when they are due.
+         *
+         *     Without an answer from the ECB the setting is saved all the same: the state
+         *     says that the rates are missing, and the worker tries again.
+         */
+        put: operations["update_display_currency_api_display_currency_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -2530,6 +2554,53 @@ export interface components {
             size: number | null;
             /** Modified At */
             modified_at: string;
+        };
+        /**
+         * DisplayCurrencyStatus
+         * @description How amounts are shown. Every other answer keeps AWS's own amounts: US
+         *     dollars before tax for Cost Estimates, the billing currency for Billed Costs.
+         */
+        DisplayCurrencyStatus: {
+            /**
+             * Currency
+             * @enum {string}
+             */
+            currency: "AUD" | "BRL" | "CAD" | "CHF" | "CNY" | "CZK" | "DKK" | "EUR" | "GBP" | "HKD" | "HUF" | "IDR" | "ILS" | "INR" | "ISK" | "JPY" | "KRW" | "MXN" | "MYR" | "NOK" | "NZD" | "PHP" | "PLN" | "RON" | "SEK" | "SGD" | "THB" | "TRY" | "USD" | "ZAR";
+            /** Vat Percent */
+            vat_percent: number;
+            /**
+             * State
+             * @description The exchange rates: not needed for US dollars, read, not read for days, or never read (amounts then stay in their own currency).
+             * @enum {string}
+             */
+            state: "not_needed" | "ok" | "stale" | "missing";
+            /**
+             * Rates
+             * @description Units per euro, European Central Bank reference rates; empty until read.
+             */
+            rates: {
+                [key: string]: number;
+            };
+            /**
+             * Rates Date
+             * @description The day the rates are for.
+             */
+            rates_date: string | null;
+            /**
+             * Currencies
+             * @description The currencies that can be chosen.
+             */
+            currencies: ("AUD" | "BRL" | "CAD" | "CHF" | "CNY" | "CZK" | "DKK" | "EUR" | "GBP" | "HKD" | "HUF" | "IDR" | "ILS" | "INR" | "ISK" | "JPY" | "KRW" | "MXN" | "MYR" | "NOK" | "NZD" | "PHP" | "PLN" | "RON" | "SEK" | "SGD" | "THB" | "TRY" | "USD" | "ZAR")[];
+        };
+        /** DisplayCurrencyUpdate */
+        DisplayCurrencyUpdate: {
+            /**
+             * Currency
+             * @enum {string}
+             */
+            currency: "AUD" | "BRL" | "CAD" | "CHF" | "CNY" | "CZK" | "DKK" | "EUR" | "GBP" | "HKD" | "HUF" | "IDR" | "ILS" | "INR" | "ISK" | "JPY" | "KRW" | "MXN" | "MYR" | "NOK" | "NZD" | "PHP" | "PLN" | "RON" | "SEK" | "SGD" | "THB" | "TRY" | "USD" | "ZAR";
+            /** Vat Percent */
+            vat_percent: number | string;
         };
         /** DuplicateCleanupStatus */
         DuplicateCleanupStatus: {
@@ -7998,6 +8069,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LifecycleResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    display_currency_status_api_display_currency_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DisplayCurrencyStatus"];
+                };
+            };
+        };
+    };
+    update_display_currency_api_display_currency_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DisplayCurrencyUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DisplayCurrencyStatus"];
                 };
             };
             /** @description Validation Error */

@@ -2,7 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { apiQueryKeys, readOnMount, vaultApi } from "@/api";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/lib/errorMessage";
-import { formatApproxMoney, formatBytes, formatDate, formatGroupedCount, formatMonth } from "@/lib/format";
+import { useMoney } from "@/money";
+import { formatBytes, formatDate, formatGroupedCount, formatMonth } from "@/lib/format";
 
 /**
  * Minimum Storage Duration of the Vault's versions (#731): per storage class,
@@ -12,6 +13,7 @@ import { formatApproxMoney, formatBytes, formatDate, formatGroupedCount, formatM
  */
 export function MinimumStoragePanel({ vaultId }: { vaultId: number }) {
   const { t, locale } = useI18n();
+  const { approx } = useMoney(locale);
   const loaded = useQuery({ queryKey: apiQueryKeys.minimumStorage(vaultId), queryFn: () => vaultApi(vaultId).minimumStorage(), ...readOnMount });
   const summary = loaded.data;
 
@@ -19,7 +21,7 @@ export function MinimumStoragePanel({ vaultId }: { vaultId: number }) {
   if (!summary) return <p role="status" className="text-sm text-muted">{t("ui.loading")}</p>;
   const classes = (summary.by_storage_class ?? []).filter((entry) => entry.minimum_days > 0);
   const amount = (count: number, bytes: number) => t("minimum_storage.amount", { count, count_shown: formatGroupedCount(count, locale), bytes: formatBytes(bytes, locale) });
-  const money = (value: number) => formatApproxMoney(value, { currency: summary.currency, locale });
+  const money = (value: number) => approx(value, { currency: summary.currency });
   return <div className="grid gap-3 text-sm" data-testid="minimum-storage">
     {classes.length === 0 ? <p data-testid="minimum-storage-none">{t("minimum_storage.none")}</p> : <>
       <div className="overflow-x-auto"><table className="w-full">

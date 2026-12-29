@@ -2,16 +2,19 @@
 import type { BillingExportStatus, VaultBilledCost } from "@/api";
 import { MoreDetails } from "@/components/MoreDetails";
 import { useI18n } from "@/i18n";
-import { formatDate, formatDateTime, formatMoney } from "@/lib/format";
+import { useMoney } from "@/money";
+import { formatDate, formatDateTime, formatMoney, formatMonth } from "@/lib/format";
 
 /** The categories of a Billed Cost, in the order the UI lists them (#738). */
 const BILLED_CATEGORIES = ["storage", "requests", "transitions", "retrievals", "data_transfer", "other", "credits"] as const;
 type BilledCategories = Record<(typeof BILLED_CATEGORIES)[number], number>;
 type ExportStatus = Pick<BillingExportStatus, "state" | "bucket" | "prefix" | "checked_at" | "next_check_at" | "exported_at" | "data_through" | "error_code" | "error_detail">;
 
-/** An AWS bill amount: exact, never «~», in the billing currency. */
-export function billedMoney(value: number, currency: string | null | undefined, locale?: string): string {
-  return formatMoney(value, { currency: currency ?? "USD", locale });
+/** The exact amounts of the AWS bill, one line per month: details of the converted ones (#916). */
+export function exactCharges(periods: { period: string; total: number }[], currency: string | null | undefined,
+  t: ReturnType<typeof useI18n>["t"], locale?: string): string[] {
+  return periods.map(({ period, total }) => t("billed_cost.exact",
+    { month: formatMonth(period, locale), cost: formatMoney(total, { currency: currency ?? "USD", locale }) }));
 }
 
 /** «Data up to 16 Nov 2026 (delivered by AWS 17 Nov 2026, 06:12)»: the export lags 24–48 hours. */
@@ -36,12 +39,13 @@ export function BilledStale({ status }: { status: Pick<VaultBilledCost, "stale" 
 /** The non-zero categories of one period, as a compact list. */
 export function BilledCategoryList({ categories, currency }: { categories: BilledCategories; currency: string | null | undefined }) {
   const { t, locale } = useI18n();
+  const { money } = useMoney(locale);
   const shown = BILLED_CATEGORIES.filter((name) => categories[name] !== 0);
   if (shown.length === 0) return <p className="text-sm text-muted">{t("billed_cost.no_charges")}</p>;
   return <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 text-sm">
     {shown.map((name) => <div key={name} className="contents" data-testid={`billed-category-${name}`}>
       <dt className="text-muted">{t(`billed_cost.category_${name}`)}</dt>
-      <dd className="text-right tabular-nums">{billedMoney(categories[name], currency, locale)}</dd>
+      <dd className="text-right tabular-nums">{money(categories[name], { currency })}</dd>
     </div>)}
   </dl>;
 }

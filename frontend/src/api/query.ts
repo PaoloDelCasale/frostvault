@@ -24,6 +24,7 @@ export const apiQueryKeys = {
   overview: (locale: string) => ["general", locale] as const,
   generalVaults: ["general-vaults"] as const,
   billingExport: ["billing-export"] as const,
+  displayCurrency: ["display-currency"] as const,
   uploadActivity: ["upload-activity"] as const,
   recoveryKit: ["recovery-kit"] as const,
   keptCloudKeys: ["kept-cloud-keys"] as const,

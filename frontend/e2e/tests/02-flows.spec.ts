@@ -63,7 +63,7 @@ test.describe("essential Owner flows (#365 D1–D17)", () => {
     const recovery = page.getByRole("dialog", { name: /^recover$/i });
     await expect(recovery.getByRole("combobox")).toHaveValue("Bulk");
     await expect(recovery).toContainText(/returns to: family archive \/ photos/i);
-    await expect(recovery).toContainText(/estimated.*EUR/i);
+    await expect(recovery).toContainText(/estimated.*(\$|USD)/i);
     await recovery.getByRole("button", { name: /^cancel$/i }).click();
     await expect(recovery).toBeHidden();
   });

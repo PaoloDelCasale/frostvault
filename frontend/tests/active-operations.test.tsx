@@ -19,7 +19,7 @@ describe("active Owner work without a routine notification feed", () => {
     }) });
     renderWithQueryClient(<ActiveOperations vaultId={2} t={(key, params) => `${key}${params ? JSON.stringify(params) : ""}`} />);
     const user = userEvent.setup(); await user.click(await screen.findByRole("button", { name: "ui.approve_restore" }));
-    expect(screen.getByText(/essential.approval_cost/)).toHaveTextContent('{"cost":"€20.00","hours":48}');
+    expect(screen.getByText(/essential.approval_cost/)).toHaveTextContent('{"cost":"$20.00","hours":48}');
     await waitFor(() => expect(calls).toContain("/api/vaults/2/recover/approve"));
     await user.click(screen.getByRole("button", { name: "ui.cancel" }));
     await waitFor(() => expect(calls).toContain("/api/vaults/2/jobs/cancel"));

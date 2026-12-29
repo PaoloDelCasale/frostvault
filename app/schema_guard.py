@@ -34,7 +34,7 @@ SCHEMA_REVISIONS = (
     "0013_retention_lock", "0014_vault_bucket_deletion", "0015_retained_version_retry",
     "0016_rename_missing_size_idx", "0017_mirror_cleanup", "0018_legacy_root_identity",
     "0019_retired_root_identities", "0020_kept_cloud_key_copies", "0021_local_release",
-    "0022_optional_reason",
+    "0022_optional_reason", "0023_display_currency",
 )
 SCHEMA_HEAD = SCHEMA_REVISIONS[-1]
 

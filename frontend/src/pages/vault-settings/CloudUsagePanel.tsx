@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiQueryKeys, vaultApi, type VaultCloudUsage } from "@/api";
-import { BilledCategoryList, BilledDataDate, BilledStale, BillingExportState, billedMoney } from "@/components/BilledCost";
+import { BilledCategoryList, BilledDataDate, BilledStale, BillingExportState, exactCharges } from "@/components/BilledCost";
 import { MoreDetails } from "@/components/MoreDetails";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/lib/errorMessage";
-import { formatApproxMoney, formatBytes, formatDate, formatDateTime, formatGroupedCount, formatMonth } from "@/lib/format";
+import { useMoney } from "@/money";
+import { formatBytes, formatDate, formatDateTime, formatGroupedCount, formatMonth } from "@/lib/format";
 import { systemUrl } from "@/router";
 
 type Translate = ReturnType<typeof useI18n>["t"];
@@ -25,9 +26,10 @@ export function CloudUsageBlock({ id, title, help, children }: { id: string; tit
 
 function EstimateBlock({ estimate }: { estimate: Estimate }) {
   const { t, locale } = useI18n();
+  const { approx } = useMoney(locale);
   const classes = estimate.by_storage_class ?? [];
   const count = (value: number) => formatGroupedCount(value, locale);
-  const money = (value: number) => formatApproxMoney(value, { currency: estimate.currency, locale });
+  const money = (value: number) => approx(value, { currency: estimate.currency });
   return <CloudUsageBlock id="estimate" title={t("cloud_usage.estimate_title")} help={t("cloud_usage.estimate_help")}>
     {classes.length === 0 ? <p className="text-sm" data-testid="cloud-usage-estimate-none">{t("cloud_usage.estimate_none")}</p>
       : <div className="overflow-x-auto"><table className="w-full text-sm">
@@ -135,13 +137,15 @@ function MeasuredBlock({ measured }: { measured: Measured }) {
 
 /**
  * What AWS billed for the Vault's bucket, from the billing export (#738).
- * Exact amounts in the billing currency, never «~». A Vault on a shared
+ * Never «~»: AWS charged it. Shown in the Display Currency, with the exact
+ * amount of the bill in the details (#916). A Vault on a shared
  * bucket has no figure of its own: a note points to the installation rows of
  * the System page. Without a readable export, its state and the way to the
  * setup steps on the System page.
  */
 function BilledCostBlock({ vaultId }: { vaultId: number }) {
   const { t, locale } = useI18n();
+  const { money, changes } = useMoney(locale);
   const billed = useQuery({ queryKey: apiQueryKeys.billedCost(vaultId), queryFn: () => vaultApi(vaultId).billedCost(), retry: false });
   const data = billed.data;
   const link = (key: string) => <a className="w-fit text-sm font-semibold text-ink underline" href={systemUrl("billing-export")} data-testid="billed-cost-setup-link">{t(key)}</a>;
@@ -156,12 +160,12 @@ function BilledCostBlock({ vaultId }: { vaultId: number }) {
           {data.periods.length === 0 ? <p className="text-sm text-muted">{t("billed_cost.no_charges")}</p>
             : data.periods.map((period) => <div key={period.period} className="grid gap-1 border-t border-line pt-2 text-sm first-of-type:border-t-0 first-of-type:pt-0" data-testid={`billed-cost-${period.period}`}>
               <p className="flex flex-wrap justify-between gap-2"><span className="font-semibold">{formatMonth(period.period, locale)}</span>
-                <span className="font-semibold tabular-nums" data-testid="billed-cost-total">{billedMoney(period.total, data.currency, locale)}</span></p>
+                <span className="font-semibold tabular-nums" data-testid="billed-cost-total">{money(period.total, { currency: data.currency })}</span></p>
               <BilledCategoryList categories={period.categories} currency={data.currency} />
             </div>)}
           <BilledDataDate status={data} />
           <p className="text-xs text-muted" data-testid="billed-cost-lag">{t("billed_cost.lag")}</p>
-          <MoreDetails label={t("ui.more_details")} className="text-xs">{t("billed_cost.lag.details")}</MoreDetails>
+          <MoreDetails label={t("ui.more_details")} className="text-xs">{[...(changes(data.currency) ? exactCharges(data.periods, data.currency, t, locale) : []), t("billed_cost.lag.details")].join("\n")}</MoreDetails>
         </> : <>
           <BillingExportState status={data} />
           {data.state !== "unavailable" && data.state !== "checking"

@@ -4066,6 +4066,61 @@
         }
       }
     },
+    "/api/display-currency": {
+      "get": {
+        "summary": "Display Currency Status",
+        "operationId": "display_currency_status_api_display_currency_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DisplayCurrencyStatus"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Update Display Currency",
+        "description": "Save the setting, then read the rates at once when they are due.\n\nWithout an answer from the ECB the setting is saved all the same: the state\nsays that the rates are missing, and the worker tries again.",
+        "operationId": "update_display_currency_api_display_currency_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisplayCurrencyUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DisplayCurrencyStatus"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "summary": "Health",
@@ -6210,6 +6265,193 @@
         ],
         "title": "DiskListingEntry",
         "description": "An entry read from disk inside an Excluded Folder: not catalogued, not protected."
+      },
+      "DisplayCurrencyStatus": {
+        "properties": {
+          "currency": {
+            "type": "string",
+            "enum": [
+              "AUD",
+              "BRL",
+              "CAD",
+              "CHF",
+              "CNY",
+              "CZK",
+              "DKK",
+              "EUR",
+              "GBP",
+              "HKD",
+              "HUF",
+              "IDR",
+              "ILS",
+              "INR",
+              "ISK",
+              "JPY",
+              "KRW",
+              "MXN",
+              "MYR",
+              "NOK",
+              "NZD",
+              "PHP",
+              "PLN",
+              "RON",
+              "SEK",
+              "SGD",
+              "THB",
+              "TRY",
+              "USD",
+              "ZAR"
+            ],
+            "title": "Currency"
+          },
+          "vat_percent": {
+            "type": "number",
+            "title": "Vat Percent"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "not_needed",
+              "ok",
+              "stale",
+              "missing"
+            ],
+            "title": "State",
+            "description": "The exchange rates: not needed for US dollars, read, not read for days, or never read (amounts then stay in their own currency)."
+          },
+          "rates": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Rates",
+            "description": "Units per euro, European Central Bank reference rates; empty until read."
+          },
+          "rates_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rates Date",
+            "description": "The day the rates are for."
+          },
+          "currencies": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "AUD",
+                "BRL",
+                "CAD",
+                "CHF",
+                "CNY",
+                "CZK",
+                "DKK",
+                "EUR",
+                "GBP",
+                "HKD",
+                "HUF",
+                "IDR",
+                "ILS",
+                "INR",
+                "ISK",
+                "JPY",
+                "KRW",
+                "MXN",
+                "MYR",
+                "NOK",
+                "NZD",
+                "PHP",
+                "PLN",
+                "RON",
+                "SEK",
+                "SGD",
+                "THB",
+                "TRY",
+                "USD",
+                "ZAR"
+              ]
+            },
+            "type": "array",
+            "title": "Currencies",
+            "description": "The currencies that can be chosen."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "currency",
+          "vat_percent",
+          "state",
+          "rates",
+          "rates_date",
+          "currencies"
+        ],
+        "title": "DisplayCurrencyStatus",
+        "description": "How amounts are shown. Every other answer keeps AWS's own amounts: US\ndollars before tax for Cost Estimates, the billing currency for Billed Costs."
+      },
+      "DisplayCurrencyUpdate": {
+        "properties": {
+          "currency": {
+            "type": "string",
+            "enum": [
+              "AUD",
+              "BRL",
+              "CAD",
+              "CHF",
+              "CNY",
+              "CZK",
+              "DKK",
+              "EUR",
+              "GBP",
+              "HKD",
+              "HUF",
+              "IDR",
+              "ILS",
+              "INR",
+              "ISK",
+              "JPY",
+              "KRW",
+              "MXN",
+              "MYR",
+              "NOK",
+              "NZD",
+              "PHP",
+              "PLN",
+              "RON",
+              "SEK",
+              "SGD",
+              "THB",
+              "TRY",
+              "USD",
+              "ZAR"
+            ],
+            "title": "Currency"
+          },
+          "vat_percent": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Vat Percent"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "currency",
+          "vat_percent"
+        ],
+        "title": "DisplayCurrencyUpdate"
       },
       "DuplicateCleanupStatus": {
         "properties": {

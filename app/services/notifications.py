@@ -23,6 +23,7 @@ from psycopg.types.json import Jsonb
 from ..config import settings
 from ..i18n import (localized_digits, format_bytes, format_datetime, format_money, has_message,
                     parse_message_params, translate)
+from . import display_currency
 from .s3_preflight import remediation_match
 
 
@@ -122,7 +123,7 @@ def _localized_params(params: Mapping[str, Any], locale: str | None) -> dict[str
 def _recovery_approval_params(params: Mapping[str, Any], locale: str | None = None) -> dict[str, Any]:
     """Keep the stored decimal evidence; apply #530's sub-cent rule at render."""
     localized = dict(params)
-    localized["cost"] = format_money(params.get("cost") or 0, locale)
+    localized["cost"] = format_money(params.get("cost") or 0, locale, params.get("currency") or "EUR")
     return localized
 
 
@@ -439,7 +440,11 @@ def enqueue_recovery_approval_best_effort(connection: Any, *, job_ids: list[int]
             ).fetchone()
             if not job:
                 return
-            params = {"count": int(job["count"]), "cost": str(job["cost"] or 0),
+            # The amount the Owner reads, frozen like the rest of the message.
+            display = display_currency.load(connection)
+            params = {"count": int(job["count"]),
+                      "cost": str(display.shown(float(job["cost"] or 0))),
+                      "currency": display.shown_currency(),
                       "path": job["path"], "group_id": job["group_id"]}
             channels = ("in_app", "email") if _smtp_config() is not None else ("in_app",)
             enqueue_notification(

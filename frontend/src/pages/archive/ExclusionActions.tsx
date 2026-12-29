@@ -8,7 +8,8 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { errorMessage } from "@/lib/errorMessage";
 import { navigate, vaultSettingsUrl } from "@/router";
-import { formatBytes, formatEur } from "@/lib/format";
+import { formatBytes } from "@/lib/format";
+import { useMoney } from "@/money";
 import { EXCLUSIONS_SECTION, hasGlobCharacters, ownRule } from "./exclusionRules";
 
 type Translate = (key: string, params?: Record<string, string | number>) => string;
@@ -78,6 +79,7 @@ function quantity(preview: VaultInclusionPreview, t: Translate): string {
 export function IncludeDialog({ vaultId, target, t, onClose, onDone }: {
   vaultId: number; target: ExclusionTarget; t: Translate; onClose: () => void; onDone: () => void;
 }) {
+  const { money } = useMoney();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const preview = useQuery({
@@ -109,7 +111,7 @@ export function IncludeDialog({ vaultId, target, t, onClose, onDone }: {
     confirmLabel={data && !data.includable ? t("exclusions.open_panel") : t("exclusions.include")}>
     {data?.includable && <div className="grid gap-2 text-sm" data-testid="inclusion-preview">
       <p className="font-semibold">{quantity(data, t)}</p>
-      {data.estimate && <p>{t("exclusions.include_cost", { cost: formatEur(data.estimate.estimated_cost_eur) })}</p>}
+      {data.estimate && <p>{t("exclusions.include_cost", { cost: money(data.estimate.estimated_cost_eur) })}</p>}
       {data.folder_rule && <p>{t("exclusions.remove_folder_scan")}</p>}
       {remaining.length > 0 && <p>{t("exclusions.include_still", { rules: remaining.join(", ") })}</p>}
       {data.not_included && <p>{t("exclusions.not_included", { name: target.name })}</p>}

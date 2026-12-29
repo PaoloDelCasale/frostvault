@@ -27,7 +27,7 @@ function layoutDefects(page: Page) {
     }
     for (const element of document.querySelectorAll("main *, [data-testid=sidebar] *")) {
       if (shown(element) && getComputedStyle(element).overflowX !== "visible" && element.scrollWidth > element.clientWidth + 1) {
-        defects.push(`cut off: ${element.textContent?.slice(0, 40)}`);
+        defects.push(`cut off by ${element.scrollWidth - element.clientWidth} px: ${element.textContent?.slice(0, 40)}`);
       }
     }
     const { scrollWidth, clientWidth } = document.documentElement;
@@ -51,7 +51,7 @@ for (const { width, nav, vaults, files } of [
     await mockApi(page, VAULTS.map(({ id, uuid, name }) => ({ id, uuid, name })), {
       "/api/general": {
         vaults: VAULTS.map(({ id, uuid, name, cost, problems }) => ({ id, uuid, name, lifecycle: "active", monthly_estimate: cost, open_problem_count: problems })),
-        open_problem_count: 13, month: "2026-11", monthly_estimate: 11.77, previous_month_delta: -0.2, currency: "EUR",
+        open_problem_count: 13, month: "2026-11", monthly_estimate: 11.77, previous_month_delta: -0.2, currency: "USD",
         archived_vaults: { count: 12, bytes: 1023 * GIB, monthly_estimate: 0.54 }, metadata_backups: { copies: 14, bytes: 3 * GIB, monthly_estimate: 0.07 },
       },
       ...Object.fromEntries(VAULTS.map(({ id, states, state, local, cloud }) => [`/api/vaults/${id}/stats`, {

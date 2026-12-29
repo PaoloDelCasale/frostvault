@@ -20,9 +20,10 @@ from .restore_estimates import DEFAULT_RESTORE_HOURS, normalize_restore_tier
 
 FALLBACK_REGION = "us-east-1"
 DISCLAIMER = "Estimate from AWS list prices; not an AWS Billing quote."
-# AWS publishes S3 list prices in USD. FrostVault keeps its historical
-# EUR-labelled amounts and uses the USD list figures 1:1.
-CURRENCY = "EUR"
+# AWS publishes S3 list prices in US dollars before tax, and every estimate stays
+# in them until it is shown in the Display Currency (ADR-0059). Fields and
+# columns named ``*_eur`` keep their historical name and hold dollars too.
+CURRENCY = "USD"
 
 
 @dataclass(frozen=True)
@@ -97,7 +98,7 @@ def list_prices(region: str | None = None) -> PriceList:
             "AWS list price per GiB-month for storage; per GiB for Glacier "
             "restore tiers and Instant/IA GET retrieval"
         ),
-        "source": "AWS Price List (USD, used 1:1)",
+        "source": "AWS Price List (US dollars, before tax)",
         "disclaimer": DISCLAIMER,
     }
     if priced_region != requested:

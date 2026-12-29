@@ -27,11 +27,12 @@ describe("Vault-wide Move now in the storage plan section", () => {
     expect(start).toBeDisabled();
     expect(screen.getByText(/AWS bills at least 180 days\.$/)).toBeInTheDocument();
     const summary = screen.getByTestId("vault-move-estimate");
-    expect(within(summary).getByText("< €0.01/month").tagName).toBe("STRONG");
+    expect(within(summary).getByText("< $0.01/month").tagName).toBe("STRONG");
     expect(summary).toHaveTextContent("storage for 2 files (4.0 KiB)");
-    expect(summary).toHaveTextContent("Reading the current copies: < €0.01. It is an estimate, not a bill.");
+    expect(summary).toHaveTextContent("Reading the current copies: < $0.01. It is an estimate, not a bill.");
     const details = screen.getByTestId("vault-move-details");
     expect(details).not.toHaveAttribute("open");
+    expect(details).toHaveTextContent("Amounts are in US dollars. VAT is not included.");
     expect(details).toHaveTextContent("AWS list prices for eu-west-1, published Nov 1, 2026");
     expect(screen.getByText(/3 skipped: already equal or colder/)).toBeInTheDocument();
     expect(screen.getByText(/exact cold source version must be explicitly recovered/)).toBeInTheDocument();
@@ -53,10 +54,10 @@ describe("Vault-wide Move now in the storage plan section", () => {
     }) });
     await user.click(await screen.findByRole("heading", { name: "Storage plan", level: 3 }));
     const summary = await screen.findByTestId("vault-move-estimate");
-    expect(within(summary).getByText("≈ €0.27/month").tagName).toBe("STRONG");
+    expect(within(summary).getByText("≈ $0.27/month").tagName).toBe("STRONG");
     expect(summary).toHaveTextContent("storage for 593 files (20.6 GiB)");
-    expect(summary).toHaveTextContent("Reading the current copies: €0.00.");
-    expect(screen.getByTestId("vault-move-details")).toHaveTextContent("AWS list prices for eu-west-1, published Oct 15, 2026, with dollars counted as euros.");
+    expect(summary).toHaveTextContent("Reading the current copies: $0.00.");
+    expect(screen.getByTestId("vault-move-details")).toHaveTextContent("AWS list prices for eu-west-1, published Oct 15, 2026.");
     expect(summary).not.toHaveTextContent("22172592158");
     expect(summary).not.toHaveTextContent("0.270513");
     expect(summary).not.toHaveTextContent("2026-10-15T");
@@ -71,9 +72,9 @@ describe("Vault-wide Move now in the storage plan section", () => {
     }, { locale: "it" }) });
     await user.click(await screen.findByRole("heading", { name: "Piano di archiviazione", level: 3 }));
     const summary = await screen.findByTestId("vault-move-estimate");
-    expect(within(summary).getByText(/^≈ 0,27\s€\/mese$/).tagName).toBe("STRONG");
+    expect(within(summary).getByText(/^≈ 0,27\sUSD\/mese$/).tagName).toBe("STRONG");
     expect(summary).toHaveTextContent(/di archiviazione per 12\.593 file \(20,6 GiB\)/);
-    expect(summary).toHaveTextContent(/Lettura delle copie attuali: < 0,01\s€\./);
+    expect(summary).toHaveTextContent(/Lettura delle copie attuali: < 0,01\sUSD\./);
     expect(screen.getByTestId("vault-move-details")).toHaveTextContent("pubblicato il 15 ott 2026");
   });
 

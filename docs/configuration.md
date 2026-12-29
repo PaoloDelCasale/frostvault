@@ -22,7 +22,9 @@ must be replaced before the corresponding integration is used. Important groups:
 | Scans | `SCAN_INTERVAL_SECONDS`, `SCAN_HASH_CONCURRENCY` (default 4, 1–32: Local Copies a full scan fingerprints at once; HDD arrays and FUSE unions such as Unraid `shfs` read faster with several reads queued, 1 restores one file at a time), `SOURCE_DEVICE_READ_CONCURRENCY` (1–16: reads in flight per Source Device, shared by scan verification and uploads; on an Unraid user share each array disk is a device; unset by default: 1 on a rotational disk and 3 on a solid-state or unknown one, from `/sys/block/<disk>/queue/rotational`; a value applies to every device), `SERVER_PRIORITY_IOWAIT_PERCENT` (empty or 0 = off: above this host iowait for 10 s, one read per device and no new uploads until 30 s below; see [ADR-0046](adr/0046-reads-per-source-device.md)) |
 
 All installation configuration is environment-only and takes effect on process
-restart. There is no mutable settings UI or API. See [ADR-0009](adr/0009-effective-system-configuration.md).
+restart. There is no mutable settings UI or API, except the one choice of how amounts are
+read, [Currency and VAT](billed-cost.md#display-currency-and-vat) on the System
+page. See [ADR-0009](adr/0009-effective-system-configuration.md).
 
 There is no audit or worker-error page. Sensitive/destructive actions (including
 cloud deletion, Recovery Kit downloads and folder reconnects) retain an

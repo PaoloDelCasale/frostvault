@@ -8,6 +8,7 @@ import { MoreDetails } from "@/components/MoreDetails";
 import { RetentionLockNote } from "@/components/RetentionLockNote";
 import { Button } from "@/components/ui/button";
 
+import { useMoney } from "@/money";
 import { minimumStorageDetails } from "@/lib/minimumStorage";
 import { formatBytes, pickDurationUnit } from "@/lib/format";
 
@@ -117,6 +118,8 @@ export function CloudPurgeDialog({
     }
   }, [open]);
 
+  const { approx } = useMoney();
+
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
     if (busy || previewing || confirmation !== vaultName || !preview || !preview.object_count) return;
@@ -127,7 +130,7 @@ export function CloudPurgeDialog({
   }
 
   const details = preview && !previewing && preview.object_count > 0
-    ? [...minimumStorageDetails(preview.minimum_storage, t, "files"), ...(preview.retention_lock?.locked_count ? [t("retention_lock.estimate")] : [])]
+    ? [...minimumStorageDetails(preview.minimum_storage, t, "files", approx), ...(preview.retention_lock?.locked_count ? [t("retention_lock.estimate")] : [])]
     : [];
 
   return (

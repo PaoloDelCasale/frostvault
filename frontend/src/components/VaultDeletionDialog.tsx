@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/lib/errorMessage";
 import { minimumStorageDetails } from "@/lib/minimumStorage";
-import { formatBytes, formatDateTime, formatGroupedCount, formatMoney, formatUtcDate } from "@/lib/format";
+import { formatBytes, formatDateTime, formatGroupedCount, formatUtcDate } from "@/lib/format";
+import { useMoney } from "@/money";
 
 const HOUR_MS = 3_600_000;
 const COUNTDOWN_TICK_MS = 60_000;
@@ -38,13 +39,14 @@ function failedLeftovers(failure: Record<string, unknown> | null | undefined): n
 function PreviewPoints({ preview, localFiles, delay, t, locale }: {
   preview: VaultDeletionPreview; localFiles: number; delay?: string; t: Translate; locale: string;
 }) {
+  const { money } = useMoney(locale);
   const lost = preview.byte_count > 0 || preview.version_count > 0;
   return <div className="grid gap-2" data-testid="vault-deletion-preview">
     <ul className="grid list-disc gap-1.5 pl-5">
       <li data-testid="vault-deletion-local-note">{localFiles > 0 ? t("vault_deletion.local_files", { count: localFiles }) : t("vault_deletion.local_note")}</li>
       <li className="font-semibold" data-testid="vault-deletion-lost">{lost ? t("vault_deletion.lost", { size: formatBytes(preview.byte_count, locale) }) : t("vault_deletion.lost_empty")}</li>
       <li data-testid="vault-deletion-early-cost">{preview.early_deletion_cost > 0
-        ? t("vault_deletion.early_cost", { cost: formatMoney(preview.early_deletion_cost, { currency: preview.currency, locale }) })
+        ? t("vault_deletion.early_cost", { cost: money(preview.early_deletion_cost, { currency: preview.currency }) })
         : t("vault_deletion.no_early_cost")}</li>
       {delay ? <li data-testid="vault-deletion-delay">{t("vault_deletion.delay", { delay })}</li> : null}
     </ul>
@@ -54,7 +56,7 @@ function PreviewPoints({ preview, localFiles, delay, t, locale }: {
 
 /** The live listing behind the points: counts, storage classes and how the cost is worked out. */
 function PreviewDetails({ preview, t, locale }: { preview: VaultDeletionPreview; t: Translate; locale: string }) {
-  const money = (value: number) => formatMoney(value, { currency: preview.currency, locale });
+  const { money, approx, note } = useMoney(locale);
   // From the Class Entry of each version (#731); a preview stored before it has no counts.
   const minimum = preview.early_deletion_version_count !== undefined && preview.early_deletion_byte_count !== undefined ? {
     count: preview.early_deletion_version_count, bytes: preview.early_deletion_byte_count,
@@ -81,12 +83,13 @@ function PreviewDetails({ preview, t, locale }: { preview: VaultDeletionPreview;
         <td className="py-1 pr-2 break-words">{t(`storage.${entry.storage_class}`)}</td>
         <td className="py-1 pr-2 text-right tabular-nums">{formatGroupedCount(entry.version_count, locale)}</td>
         <td className="py-1 pr-2 text-right tabular-nums">{formatBytes(entry.byte_count, locale)}</td>
-        <td className="py-1 text-right tabular-nums">{entry.early_deletion_version_count ? money(entry.early_deletion_cost) : "—"}</td>
+        <td className="py-1 text-right tabular-nums">{entry.early_deletion_version_count ? money(entry.early_deletion_cost, { currency: preview.currency }) : "—"}</td>
       </tr>)}</tbody>
     </table></div> : null}
     <MinimumStorageNote t={t} locale={locale} testId="vault-deletion-minimum" amount={minimum} />
+    {preview.early_deletion_cost > 0 ? <p>{note(t)}</p> : null}
     {preview.early_deletion_cost > 0 ? <p>{t("vault_deletion.early_help.details")}</p> : null}
-    {minimumStorageDetails(minimum, t, "versions", locale).map((line) => <p key={line}>{line}</p>)}
+    {minimumStorageDetails(minimum, t, "versions", approx, locale).map((line) => <p key={line}>{line}</p>)}
     {preview.retention_lock?.locked_count ? <p>{t("retention_lock.estimate")}</p> : null}
     <p>{preview.prefix === "" ? t("vault_deletion.scope_bucket.details") : t("vault_deletion.scope.details", { prefix: preview.prefix })}</p>
   </>;
