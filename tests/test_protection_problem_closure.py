@@ -282,8 +282,8 @@ class ProtectionProblemClosureTests(FrostVaultTestCase):
             params = note["message_params"]
             params = params if isinstance(params, dict) else json.loads(params)
             self.assertGreater(Decimal(params["cost"]), 0)
-            self.assertIn("< €0.01", inbox._row_notification(note)["body"])
-            self.assertIn("< 0,01 €", inbox._row_notification(note, locale="it")["body"])
+            self.assertIn("< $0.01", inbox._row_notification(note)["body"])
+            self.assertIn("< 0,01 USD", inbox._row_notification(note, locale="it")["body"])
 
     def test_upload_clears_pending_between_candidate_and_timer_writes(self):
         # Seed the durable timer. A second committed transaction then performs

@@ -120,7 +120,7 @@ def estimate(rows: list[dict[str, Any]], target: str) -> dict[str, Any]:
                                                             storage_class=target).estimated_cost_eur,
             "estimated_retrieval_eur": round(retrieval, 6),
             "pricing_effective_at": prices.effective_at, "region": prices.region,
-            "assumptions": "AWS list prices (USD used 1:1 as EUR), not a bill. Monthly storage and source retrieval only; copy/GET requests, additional destination readback retrieval, minimum billable object sizes, archive metadata, temporary restored storage and early-deletion charges excluded. Exact source eligibility is rechecked by the worker."}
+            "assumptions": "AWS list prices (US dollars, before tax), not a bill. Monthly storage and source retrieval only; copy/GET requests, additional destination readback retrieval, minimum billable object sizes, archive metadata, temporary restored storage and early-deletion charges excluded. Exact source eligibility is rechecked by the worker."}
 
 
 def preview(connection: Any, vault_id: int) -> dict[str, Any]:

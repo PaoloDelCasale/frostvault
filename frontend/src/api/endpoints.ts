@@ -7,6 +7,8 @@ import {
 import type { ApiDownload } from "./client";
 import type {
   BillingExportStatus,
+  DisplayCurrencyStatus,
+  DisplayCurrencyUpdate,
   FilesResponse,
   GeneralOverview,
   GeneralVaultsResponse,
@@ -261,6 +263,15 @@ export function fetchGeneralVaults(): Promise<GeneralVaultsResponse> {
 /** The billing export's status and every known bucket's Billed Cost (#738). */
 export function fetchBillingExport(): Promise<BillingExportStatus> {
   return apiRequest<BillingExportStatus>("/api/billing-export");
+}
+
+/** The currency and VAT every amount is shown with (#916). */
+export function fetchDisplayCurrency(): Promise<DisplayCurrencyStatus> {
+  return apiRequest<DisplayCurrencyStatus>("/api/display-currency");
+}
+
+export function updateDisplayCurrency(setting: DisplayCurrencyUpdate): Promise<DisplayCurrencyStatus> {
+  return apiRequest<DisplayCurrencyStatus>("/api/display-currency", { method: "PUT", body: JSON.stringify(setting) });
 }
 
 export function logout(): Promise<{ message: string; message_key: string }> {

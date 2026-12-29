@@ -7,7 +7,8 @@ import { MoreDetails } from "@/components/MoreDetails";
 import { ActiveOperations } from "@/components/ActiveOperations";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
-import { formatBytes, formatDate, formatEur } from "@/lib/format";
+import { useMoney } from "@/money";
+import { formatBytes, formatDate } from "@/lib/format";
 import { errorMessage } from "@/lib/errorMessage";
 
 /** "≈ 0.27 €"; a sub-cent "< 0.01 €" is already a bound, so it gets no "≈". */
@@ -15,6 +16,7 @@ const approximately = (amount: string) => amount.startsWith("<") ? amount : `≈
 
 export function VaultMovePanel({ vaultId, onNotice }: { vaultId: number; onNotice: (message: string, error?: boolean) => void }) {
   const { t, locale } = useI18n();
+  const { money, note } = useMoney(locale);
   const [preview, setPreview] = useState<VaultMovePreview | null>(null);
   const [target, setTarget] = useState("");
   const [acknowledged, setAcknowledged] = useState(false);
@@ -69,14 +71,14 @@ export function VaultMovePanel({ vaultId, onNotice }: { vaultId: number; onNotic
         options={preview.targets.filter((item) => item.eligible_count > 0).map((item) => ({ value: item.target_class, label: t(`storage.${item.target_class}`) }))} />
       {estimate && <>
         <div className="grid gap-1" data-testid="vault-move-estimate">
-          <p className="text-sm"><strong className="text-base">{t("move.estimate_monthly", { monthly: approximately(formatEur(estimate.estimated_monthly_eur, locale)) })}</strong>{" "}
+          <p className="text-sm"><strong className="text-base">{t("move.estimate_monthly", { monthly: approximately(money(estimate.estimated_monthly_eur)) })}</strong>{" "}
             {t("move.estimate_scope", { count: estimate.eligible_count, size: formatBytes(estimate.total_bytes, locale) })}</p>
-          <p className="text-sm text-muted">{t("move.estimate_retrieval", { retrieval: formatEur(estimate.estimated_retrieval_eur, locale) })}</p>
+          <p className="text-sm text-muted">{t("move.estimate_retrieval", { retrieval: money(estimate.estimated_retrieval_eur) })}</p>
         </div>
         <p className="text-sm">{t("move.minimum", { days: estimate.minimum_days })}</p>
         {Object.entries(estimate.skipped).map(([reason, count]) => <p className="text-sm text-muted" key={reason}>{t(`move.skip_${reason}`, { count })}</p>)}
       </>}
-      <MoreDetails label={t("ui.more_details")} testId="vault-move-details">{[t("move.help.details"), ...(estimate ? [t("move.minimum.details"),
+      <MoreDetails label={t("ui.more_details")} testId="vault-move-details">{[t("move.help.details"), ...(estimate ? [note(t), t("move.minimum.details"),
         t("move.estimate_retrieval.details", { region: estimate.region, date: formatDate(estimate.pricing_effective_at, locale) })] : [])].join("\n")}</MoreDetails>
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={acknowledged} disabled={busy} onChange={(event) => setAcknowledged(event.target.checked)} />{t("move.acknowledge")}</label>
       <Button type="button" variant="primary" disabled={busy || !acknowledged || !estimate?.eligible_count} className="w-fit" onClick={() => void move()}>{t("move.start")}</Button>

@@ -46,7 +46,7 @@ BASELINE_TABLES = {
 HEAD_TABLES = BASELINE_TABLES | {"vault_deletions", "system_bucket", "vault_bucket_provisioning",
                                  "vault_bucket_metric_days", "vault_bucket_metric_reads",
                                  "billing_export_status", "billed_cost_periods", "billed_costs",
-                                 "retained_versions"}
+                                 "retained_versions", "display_currency"}
 
 
 def _tables(database_: fixtures.Database) -> set[str]:
@@ -385,6 +385,24 @@ class StartupGuardTests(_GuardFixture):
                 "SELECT (SELECT COUNT(*) FROM vault_bucket_metric_days) AS days, "
                 "(SELECT COUNT(*) FROM vault_bucket_metric_reads) AS reads").fetchone()
         self.assertEqual(dict(counts), {"days": 0, "reads": 0})
+
+    def test_a_requested_vault_deletion_keeps_its_estimate_labelled_in_dollars(self) -> None:
+        """#916: list prices were labelled as euros without a conversion."""
+        _migrate_to(self.dsn, "0022_optional_reason")
+        self.execute(
+            "INSERT INTO vault_targets(id, provider, bucket, region, key_layout) "
+            "VALUES (1, 's3', 'frostvault-docs-ab12cd34', 'eu-south-1', 'bucket_root')",
+            "INSERT INTO vaults(id, target_id, name, source_root, lifecycle, root_released_at) "
+            "VALUES (1, 1, 'Docs', '/sources/docs', 'tombstone', now())",
+            "INSERT INTO vault_deletions(vault_id, status, actor, requested_at, run_after, preview) "
+            "VALUES (1, 'pending', 'owner', now(), now() + interval '7 days', "
+            "'{\"currency\": \"EUR\", \"early_deletion_cost\": 1.5}')")
+        self.assertIs(prepare_schema(self.dsn), SchemaState.OUTDATED)
+        with self.database.connect() as connection:
+            preview = connection.execute("SELECT preview FROM vault_deletions").fetchone()["preview"]
+            setting = connection.execute("SELECT currency, vat_percent, rates FROM display_currency").fetchone()
+        self.assertEqual(preview, {"currency": "USD", "early_deletion_cost": 1.5})
+        self.assertEqual(dict(setting), {"currency": "USD", "vat_percent": 0, "rates": None})
 
     def test_catalog_of_the_previous_revision_gets_mirror_cleanup_off(self) -> None:
         """#771: every Vault starts with Mirror Cleanup off, never run, no totals,

@@ -6,6 +6,7 @@ import { useI18n } from "@/i18n";
 import { RecoveryKitSection } from "./RecoveryKitSection";
 import { MetadataBackupsSection } from "./MetadataBackupsSection";
 import { SourceVolumesSection } from "./SourceVolumesSection";
+import { DisplayCurrencySection } from "./DisplayCurrencySection";
 import { BillingExportSection } from "./BillingExportSection";
 
 /** Installation-wide settings only: per-Vault lists and actions live in Overview and Vault settings. */
@@ -41,6 +42,7 @@ export function GeneralPage({ overview }: { overview?: GeneralOverview }) {
           : <p role="status" className="text-sm" data-testid={email ? undefined : "email-not-configured"}>{t(email ? "system.email_on" : "system.email_off")}</p>}
         <MoreDetails label={t("system.email_how")}>{t("system.email_how.details")}</MoreDetails>
       </SettingsRow>
+      <DisplayCurrencySection />
       <BillingExportSection />
     </SettingsGroup>
   </div>;

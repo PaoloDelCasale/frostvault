@@ -36,7 +36,7 @@ class PluralAndFormattingTests(unittest.TestCase):
         self.assertEqual(i18n.format_money("1234.5", "en"), "€1,234.50")
         self.assertEqual(i18n.format_money("1234.5", "it"), "1.234,50 €")
         self.assertEqual(i18n.format_money("0.00002", "it"), "< 0,01 €")
-        self.assertEqual(i18n.format_money("3.42", "en", "USD"), "3.42 USD")
+        self.assertEqual(i18n.format_money("3.42", "en", "USD"), "$3.42")
         self.assertEqual(i18n.format_money("nan", "en"), "—")
         self.assertEqual(i18n.format_money("x", "en"), "—")
 

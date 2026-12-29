@@ -46,7 +46,7 @@ from .storage import (
     stop_background_executors,
     reconcile_interrupted_jobs,
 )
-from .routes import browse, jobs, ops, policy, register_routes, sign_in, storage_plan, vaults
+from .routes import browse, jobs, money, ops, policy, register_routes, sign_in, storage_plan, vaults
 from .routes.deps import _read_session_cookie, _request_locale
 
 # The inbox learns here how each family of Problems closes (#804).
@@ -205,5 +205,6 @@ register_routes(
     vaults.inventory_router,
     policy.router,
     storage_plan.router,
+    money.router,
     ops.router,
 )

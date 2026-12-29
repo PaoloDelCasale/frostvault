@@ -1,4 +1,5 @@
-import { formatApproxMoney, formatBytes, formatGroupedCount, formatUtcDate } from "@/lib/format";
+import type { Money } from "@/money";
+import { formatBytes, formatGroupedCount, formatUtcDate } from "@/lib/format";
 
 export type MinimumTranslate = (key: string, params?: Record<string, string | number>) => string;
 
@@ -14,12 +15,12 @@ export type MinimumStorageAmount = {
 
 type Kind = "files" | "versions";
 
-export function minimumParams(amount: MinimumStorageAmount, locale?: string) {
+export function minimumParams(amount: MinimumStorageAmount, approx: Money["approx"], locale?: string) {
   return {
     count: amount.count,
     count_shown: formatGroupedCount(amount.count, locale),
     bytes: formatBytes(amount.bytes, locale),
-    cost: formatApproxMoney(amount.remaining_cost, { currency: amount.currency, locale }),
+    cost: approx(amount.remaining_cost, { currency: amount.currency }),
     // In UTC, like the month-by-month release of the Vault summary.
     date: formatUtcDate(amount.savings_from, locale),
   };
@@ -29,10 +30,10 @@ export function minimumParams(amount: MinimumStorageAmount, locale?: string) {
  * The paragraphs behind the note, for its «More details»: how many files (or
  * copies) are within their Minimum Storage Duration, and what is estimated.
  */
-export function minimumStorageDetails(amount: MinimumStorageAmount | null | undefined, t: MinimumTranslate, kind: Kind, locale?: string): string[] {
+export function minimumStorageDetails(amount: MinimumStorageAmount | null | undefined, t: MinimumTranslate, kind: Kind, approx: Money["approx"], locale?: string): string[] {
   if (!amount || !(amount.count > 0)) return [];
   const classes = amount.by_storage_class.filter((entry) => entry.minimum_days > 0);
-  const params = minimumParams(amount, locale);
+  const params = minimumParams(amount, approx, locale);
   const lead = classes.length === 1
     ? t(`minimum_storage.${kind}_in_class`, { ...params, class: t(`storage.${classes[0].storage_class}`), days: classes[0].minimum_days })
     : t(`minimum_storage.${kind}_mixed`, params);

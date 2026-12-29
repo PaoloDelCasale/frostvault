@@ -16,7 +16,8 @@ export async function mockApi(page: Page, vaults: MockVault[], answers: Record<s
     "/api/i18n/catalog": { locale: "it", locales: ["en", "it"], messages },
     "/api/me": { id: 1, display_name: "Owner", csrf_token: "test-csrf", auth_method: "local", locale: "it", locales: ["en", "it"], vault: vaults[0] },
     "/api/vaults": { items: vaults },
-    "/api/general": { vaults: [], open_problem_count: 0, month: "2026-11", monthly_estimate: 0, previous_month_delta: null, currency: "EUR" },
+    "/api/general": { vaults: [], open_problem_count: 0, month: "2026-11", monthly_estimate: 0, previous_month_delta: null, currency: "USD" },
+    "/api/display-currency": { currency: "USD", vat_percent: 0, state: "not_needed", rates: {}, rates_date: null, currencies: ["EUR", "USD"] },
     "/api/general/vaults": { items: [] },
     "/api/notifications": { items: [], unread_count: 0 },
   };

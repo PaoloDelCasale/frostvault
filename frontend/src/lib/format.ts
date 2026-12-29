@@ -126,39 +126,26 @@ export type MoneyOptions = { currency?: string; locale?: string; signed?: boolea
 
 /**
  * An amount with two decimals in the locale's currency format: `3,42 €` / `€3.42`.
+ * It converts nothing: amounts of the API are shown through `useMoney` (#916).
  * Positive amounts under one cent read "< 0,01 €"; `signed` shows `+`/`-` for deltas.
  * Absent or invalid amounts read "—".
  */
-export function formatMoney(value: number | string | null | undefined, { currency = "EUR", locale, signed = false }: MoneyOptions = {}): string {
+export function formatMoney(value: number | string | null | undefined, { currency = "USD", locale, signed = false }: MoneyOptions = {}): string {
   if (value === null || value === undefined || value === "") return "—";
   const amount = Number(value);
   if (!Number.isFinite(amount)) return "—";
   let money: Intl.NumberFormat;
   try {
-    money = new Intl.NumberFormat(locale ?? pageLocale(), { style: "currency", currency: currency || "EUR", minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: signed ? "exceptZero" : "auto" });
+    money = new Intl.NumberFormat(locale ?? pageLocale(), { style: "currency", currency: currency || "USD", minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: signed ? "exceptZero" : "auto" });
   } catch {
-    money = new Intl.NumberFormat(locale ?? pageLocale(), { style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: signed ? "exceptZero" : "auto" });
+    money = new Intl.NumberFormat(locale ?? pageLocale(), { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: signed ? "exceptZero" : "auto" });
   }
   return !signed && amount > 0 && amount < 0.01 ? `< ${money.format(0.01)}` : money.format(amount);
-}
-
-/**
- * An estimated amount: «~3,42 €». An amount already shown as «< 0,01 €» gets
- * no «~», which would read «~< 0,01 €» (#731).
- */
-export function formatApproxMoney(value: number | string | null | undefined, options: MoneyOptions = {}): string {
-  const money = formatMoney(value, options);
-  return money === "—" || money.startsWith("<") ? money : `~${money}`;
 }
 
 /** The sum of amounts as {@link formatMoney} shows them, each rounded to the cent: a total that matches its rows. */
 export function sumOfCents(amounts: number[]): number {
   return amounts.reduce((sum, amount) => sum + Math.round(amount * 100), 0) / 100;
-}
-
-/** A euro amount (see {@link formatMoney}). */
-export function formatEur(value: number | string | null | undefined, locale?: string): string {
-  return formatMoney(value, { locale });
 }
 
 /** How long a cold recovery takes, by S3 storage class. */

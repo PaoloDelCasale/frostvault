@@ -22,6 +22,8 @@ export {
   fetchGeneralSourceVolumes,
   browseSourceVolume,
   fetchBillingExport,
+  fetchDisplayCurrency,
+  updateDisplayCurrency,
   fetchI18nCatalog,
   fetchLoginOptions,
   fetchMe,

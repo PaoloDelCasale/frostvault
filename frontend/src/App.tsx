@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { readOnMount, apiQueryKeys, fetchMe, fetchOverview, fetchVaults, logout, useCatalogEvents, type MeResponse, type VaultListItem } from "@/api";
+import { readOnMount, apiQueryKeys, fetchDisplayCurrency, fetchMe, fetchOverview, fetchVaults, logout, useCatalogEvents, type MeResponse, type VaultListItem } from "@/api";
 import { useI18n } from "@/i18n";
 import { useTheme } from "@/theme";
 import { VaultHeader } from "@/layout/VaultHeader";
@@ -16,6 +16,7 @@ import { VaultSettingsPanel } from "@/pages/vault-settings/VaultSettingsPanel";
 import { UploadActivity } from "@/components/UploadActivity";
 import { interceptLinkClick, legacyRedirect, navigate, parseRoute, useLocation } from "@/router";
 import { errorMessage } from "@/lib/errorMessage";
+import { LIST_PRICES, MoneyContext } from "@/money";
 
 type Session = { owner: MeResponse; vaults: VaultListItem[] };
 const NO_VAULTS: VaultListItem[] = [];
@@ -54,6 +55,9 @@ export default function App() {
   const me = session.data?.owner ?? null;
   const vaults = session.data?.vaults ?? NO_VAULTS;
   const overview = useQuery({ queryKey: apiQueryKeys.overview(locale), queryFn: fetchOverview, enabled: Boolean(me) && !leaving, refetchInterval: 30_000 });
+  const displayCurrency = useQuery({ queryKey: apiQueryKeys.displayCurrency, queryFn: fetchDisplayCurrency, enabled: Boolean(me) && !leaving, ...readOnMount });
+  // Unreadable, amounts read as AWS lists them, in dollars and labelled so.
+  const money = displayCurrency.data ?? (displayCurrency.isError ? LIST_PRICES : null);
   const refresh = useCallback(() => { void client.invalidateQueries({ queryKey: apiQueryKeys.general }); }, [client]);
   const loadVaults = useCallback(async () => {
     const listed = (await fetchVaults()).items;
@@ -91,7 +95,7 @@ export default function App() {
   else if (route.name === "settings") page = current ? <div className="grid min-w-0 gap-4"><VaultHeader vaultId={current.id} vaultName={current.name} active="settings" t={t} />
     <VaultSettingsPanel key={current.id} vaultId={current.id} vaultName={current.name} onStopped={() => { void loadVaults().then(() => navigate("/")); }} /></div> : unavailable;
   else page = <p role="alert" className="rounded-card border border-line bg-surface p-4">{t("nav.not_found")}</p>;
-  return <AppShell capabilities={{ currentVaultId: current?.id, allVaults: requested === undefined, locale, locales: me.locales, vaults }} queryClient={client} t={t}
+  return <MoneyContext.Provider value={money}><AppShell capabilities={{ currentVaultId: current?.id, allVaults: requested === undefined, locale, locales: me.locales, vaults }} queryClient={client} t={t}
     section={section} openProblems={overview.data?.open_problem_count} problemCounts={problemCounts}
     activity={<UploadActivity t={t} vaultId={current?.id} />} banner={preflight}
     handlers={{
@@ -106,5 +110,5 @@ export default function App() {
       })(); },
     }}>
     {page}
-  </AppShell>;
+  </AppShell></MoneyContext.Provider>;
 }
