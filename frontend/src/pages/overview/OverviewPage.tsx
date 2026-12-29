@@ -223,8 +223,8 @@ export function OverviewPage({ vaults, overview }: { vaults: VaultListItem[]; ov
             </tr>)}</tbody>
             {extras.length > 0 && <tfoot className="border-t border-line">
               {extras.map((extra) => <tr key={extra.key} className="border-t border-line text-muted first:border-t-0" data-testid={`overview-extra-${extra.key}`}>
-                <th scope="row" colSpan={4} className={cn(cellPadding, "py-2.5 text-left font-normal")}>{extra.label}</th>
-                <td className={cn(cellPadding, "py-2.5 text-right whitespace-nowrap tabular-nums")}>{formatBytes(extra.bytes)}</td>
+                <th scope="row" colSpan={3} className={cn(cellPadding, "py-2.5 text-left font-normal")}>{extra.label}</th>
+                <td colSpan={2} className={cn(cellPadding, "py-2.5 text-right whitespace-nowrap tabular-nums")}>{formatBytes(extra.bytes)}</td>
                 <td className={cn(cellPadding, "py-2.5 text-right whitespace-nowrap tabular-nums")}>{money(extra.cost)}</td><td />
               </tr>)}
               <tr className="border-t border-line font-bold" data-testid="overview-cost-total">
