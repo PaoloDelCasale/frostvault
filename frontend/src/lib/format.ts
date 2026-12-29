@@ -151,6 +151,11 @@ export function formatApproxMoney(value: number | string | null | undefined, opt
   return money === "—" || money.startsWith("<") ? money : `~${money}`;
 }
 
+/** The sum of amounts as {@link formatMoney} shows them, each rounded to the cent: a total that matches its rows. */
+export function sumOfCents(amounts: number[]): number {
+  return amounts.reduce((sum, amount) => sum + Math.round(amount * 100), 0) / 100;
+}
+
 /** A euro amount (see {@link formatMoney}). */
 export function formatEur(value: number | string | null | undefined, locale?: string): string {
   return formatMoney(value, { locale });

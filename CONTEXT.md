@@ -46,7 +46,8 @@ _Avoid_: Upload date, LastModified
 
 **Billed Cost**:
 The Vault's actual AWS charges, read from the installation's billing export, as
-opposed to a Cost Estimate.
+opposed to a Cost Estimate. Shown in the Display Currency together with the exact
+amount AWS charged.
 _Avoid_: Cost Estimate, Real price
 
 **Storage Plan**:
@@ -352,8 +353,23 @@ _Avoid_: ETA, Time left, Remaining time
 
 **Cost Estimate**:
 An approximate storage or restore cost computed from the AWS list prices bundled
-for the configured region. Prices are not editable and are never an AWS bill.
+for the configured region, shown in the Display Currency. Prices are not
+editable and are never an AWS bill.
 _Avoid_: Price book, Quote, Bill
+
+**Monthly Estimate**:
+The Cost Estimate of one month of everything FrostVault keeps in the cloud: every
+Vault, Vault Tombstones included, with the storage AWS adds to archived objects,
+plus the metadata backups. It is always the sum of the parts shown beside it.
+One-time charges (requests, class changes, retrievals, early deletions) are not
+part of it.
+_Avoid_: Monthly cost, Total bill, Spend
+
+**Display Currency**:
+The one currency, with an optional VAT rate, in which the Owner reads every
+amount. AWS prices and charges are in US dollars before tax; the Display
+Currency only converts them.
+_Avoid_: Billing currency, Vault currency
 
 **Upload Bandwidth Limit**:
 The one optional, installation-wide cap on upload transfer speed. There are no

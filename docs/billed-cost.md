@@ -10,6 +10,31 @@ FrostVault never calls the Cost Explorer API (`ce:*`, billed $0.01 per request).
 Without the export FrostVault shows only Cost Estimates and the steps below. A
 missing export is not a Problem.
 
+## The Monthly Estimate
+
+The Overview's estimated cost, each Vault's *Catalog estimate* and the weekly
+summary are one calculation (`app/services/monthly_estimate.py`, #915), from the
+catalog and the bundled AWS list prices. It counts the storage AWS bills for a
+month:
+
+- every version not known to be missing, of every Vault, archived ones
+  included until their deletion is done;
+- in Glacier Flexible Retrieval and Deep Archive, 32 KB in the class and 8 KB
+  in Standard for every object; in Standard-IA, One Zone-IA and Glacier Instant
+  Retrieval, at least 128 KB for every object;
+- the metadata backups that remote retention keeps in the System Bucket, in
+  Standard. The billing export's few MB and backups left in an earlier bucket
+  are not counted.
+
+A version the Storage Plan moves within 15 days counts in the class it is about
+to enter, so an upload does not raise the estimate for a day or two. Requests,
+class changes, retrievals and early deletions are one-time charges and are not
+part of it.
+
+On the Overview the archived Vaults and the backups have their own rows, and the
+total is the sum of the rows as shown. The previous month is its last weekly
+summary; one sent before v0.26.0 measured less, so there is no comparison with it.
+
 ## Set up the export (once)
 
 You need the System Bucket's name: the System page shows it (**System →

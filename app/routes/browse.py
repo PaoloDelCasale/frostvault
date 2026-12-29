@@ -346,6 +346,24 @@ class GeneralOverviewVault(ResponseModel):
     lifecycle: Literal["provisioning", "active", "reconnect_required", "stopping", "tombstone"]
 
 
+class GeneralOverviewArchived(ResponseModel):
+    """Vaults whose protection was stopped and that still hold cloud content."""
+
+    model_config = ConfigDict(extra="forbid")
+    count: int
+    bytes: int
+    monthly_estimate: float
+
+
+class GeneralOverviewBackups(ResponseModel):
+    """The metadata backups kept in the System Bucket."""
+
+    model_config = ConfigDict(extra="forbid")
+    copies: int
+    bytes: int
+    monthly_estimate: float
+
+
 class CloudPreflightSnapshot(ResponseModel):
     # Not closed: the gate answers with its whole stored row.
     status: Literal["unknown", "ready", "blocked"]
@@ -373,11 +391,13 @@ class GeneralOverview(ResponseModel):
     model_config = ConfigDict(extra="forbid")
     vaults: list[GeneralOverviewVault] | MISSING = MISSING
     open_problem_count: float | MISSING = MISSING
-    monthly_estimate: float | MISSING = MISSING
+    monthly_estimate: float | MISSING = Field(default=MISSING, description="The sum of every Vault, archived_vaults and metadata_backups.")
+    archived_vaults: GeneralOverviewArchived | MISSING = MISSING
+    metadata_backups: GeneralOverviewBackups | MISSING = MISSING
     month: str | MISSING = MISSING
     currency: str | MISSING = MISSING
     pricing_effective_at: str | MISSING = MISSING
-    previous_month_delta: float | None | MISSING = MISSING
+    previous_month_delta: float | None | MISSING = Field(default=MISSING, description="Against the last weekly summary of the previous month; null without one measured the same way.")
     email_configured: bool | MISSING = MISSING
     runs_as_root: bool | MISSING = MISSING
     dac_override: bool | MISSING = MISSING

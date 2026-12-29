@@ -6996,7 +6996,14 @@
           },
           "monthly_estimate": {
             "type": "number",
-            "title": "Monthly Estimate"
+            "title": "Monthly Estimate",
+            "description": "The sum of every Vault, archived_vaults and metadata_backups."
+          },
+          "archived_vaults": {
+            "$ref": "#/components/schemas/GeneralOverviewArchived"
+          },
+          "metadata_backups": {
+            "$ref": "#/components/schemas/GeneralOverviewBackups"
           },
           "month": {
             "type": "string",
@@ -7019,7 +7026,8 @@
                 "type": "null"
               }
             ],
-            "title": "Previous Month Delta"
+            "title": "Previous Month Delta",
+            "description": "Against the last weekly summary of the previous month; null without one measured the same way."
           },
           "email_configured": {
             "type": "boolean",
@@ -7054,6 +7062,56 @@
         "additionalProperties": false,
         "type": "object",
         "title": "GeneralOverview"
+      },
+      "GeneralOverviewArchived": {
+        "properties": {
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "bytes": {
+            "type": "integer",
+            "title": "Bytes"
+          },
+          "monthly_estimate": {
+            "type": "number",
+            "title": "Monthly Estimate"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "count",
+          "bytes",
+          "monthly_estimate"
+        ],
+        "title": "GeneralOverviewArchived",
+        "description": "Vaults whose protection was stopped and that still hold cloud content."
+      },
+      "GeneralOverviewBackups": {
+        "properties": {
+          "copies": {
+            "type": "integer",
+            "title": "Copies"
+          },
+          "bytes": {
+            "type": "integer",
+            "title": "Bytes"
+          },
+          "monthly_estimate": {
+            "type": "number",
+            "title": "Monthly Estimate"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "copies",
+          "bytes",
+          "monthly_estimate"
+        ],
+        "title": "GeneralOverviewBackups",
+        "description": "The metadata backups kept in the System Bucket."
       },
       "GeneralOverviewVault": {
         "properties": {
