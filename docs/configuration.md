@@ -84,7 +84,8 @@ startup, then at most once every seven days). It includes all six protection
 state counts, per-Vault last successful scan/audit and suspension, the last
 verified metadata backup (or an explicit unknown date), open problems, files and
 space freed and blocked cleanups over the last seven days, and the estimated
-monthly storage cost from bundled AWS list prices, not an AWS bill. Its dates
+monthly storage cost from bundled AWS list prices, not an AWS bill (the same
+[Monthly Estimate](billed-cost.md#the-monthly-estimate) as the Overview). Its dates
 are local date and time in the `TZ` zone (UTC, labelled, without a valid `TZ`). No automatic
 restore or external heartbeat is introduced: a missing weekly email can mean
 that the application/server or SMTP is down.

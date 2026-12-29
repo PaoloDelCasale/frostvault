@@ -6,29 +6,18 @@ import os
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from .cost_estimates import estimate_storage_month, list_prices
 from . import notifications, cloud_preflight_gate, metadata_backups
+from .monthly_estimate import monthly_estimate
 from ..runtime_privileges import holds_dac_override, read_status
 
 
 def overview(connection: Any, *, locale: str | None = None) -> dict[str, Any]:
     notifications.reconcile_problem_states(connection)
-    prices = list_prices()
+    estimate = monthly_estimate(connection)
+    prices = estimate.prices
     rows = connection.execute(
         "SELECT id, uuid::text AS uuid, name, lifecycle FROM vaults ORDER BY lower(name), id"
     ).fetchall()
-    costs = connection.execute(
-        # Every stored version costs, including a replacement in progress and
-        # superseded versions awaiting exact cleanup (#591).
-        "SELECT f.vault_id, av.storage_class, sum(av.size) AS bytes FROM archive_versions av "
-        "JOIN files f ON f.id=av.file_id WHERE av.availability='available' "
-        "GROUP BY f.vault_id, av.storage_class"
-    ).fetchall()
-    totals: dict[int, float] = {}
-    for row in costs:
-        cost = estimate_storage_month(prices, size_bytes=int(row["bytes"] or 0),
-                                      storage_class=row["storage_class"]).estimated_cost_eur
-        totals[row["vault_id"]] = totals.get(row["vault_id"], 0) + cost
     problems = connection.execute(
         "SELECT vault_id, count(*) AS total FROM notifications "
         "WHERE problem_status='open' AND in_app_enabled GROUP BY vault_id",
@@ -48,15 +37,22 @@ def overview(connection: Any, *, locale: str | None = None) -> dict[str, Any]:
         params = previous["message_params"]
         if isinstance(params, str):
             params = json.loads(params)
-        baseline = params.get("monthly_cost_estimate")
+        # Absent from summaries measured before #915: they left out the
+        # backups and AWS's overhead, so no comparison is better than a wrong one.
+        baseline = params.get("monthly_estimate_usd")
     verification = metadata_backups.verification_overview(connection, now=now)
     backup = verification["last_verified"]
-    total = sum(totals.values())
+    total = estimate.total
+    costs = {**estimate.vaults, **estimate.archived}
     return {
-        "vaults": [{**row, "monthly_estimate": round(totals.get(row["id"], 0), 6),
+        "vaults": [{**row, "monthly_estimate": round(costs.get(row["id"], 0), 6),
                     "open_problem_count": counts.get(row["id"], 0)} for row in rows],
         "open_problem_count": sum(counts.values()), "month": month,
         "monthly_estimate": round(total, 6),
+        "archived_vaults": {"count": len(estimate.archived), "bytes": estimate.archived_bytes,
+                            "monthly_estimate": round(sum(estimate.archived.values()), 6)},
+        "metadata_backups": {"copies": estimate.backups.copies, "bytes": estimate.backups.bytes,
+                             "monthly_estimate": round(estimate.backups.cost, 6)},
         "previous_month_delta": round(total - float(baseline), 6) if baseline is not None else None,
         "currency": prices.currency, "pricing_effective_at": prices.effective_at,
         "email_configured": notifications.email_configured(),

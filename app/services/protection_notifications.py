@@ -153,7 +153,7 @@ def publish_vault_problems(connection: Any, observation: VaultObservation) -> No
 def weekly_summary(connection: Any, *, now: datetime) -> dict[str, Any]:
     """Dates are persisted successful evidence; missing dates remain explicit."""
     from .component_health import load_vault_health
-    from .cost_estimates import estimate_storage_month, list_prices
+    from .monthly_estimate import monthly_estimate
     from .source_layout import vault_local_access
     totals = dict.fromkeys(STATES, 0)
     vaults = []
@@ -189,10 +189,8 @@ def weekly_summary(connection: Any, *, now: datetime) -> dict[str, Any]:
                                ((now - timedelta(days=7)).isoformat(),)).fetchone()
     cleanup_blocked = connection.execute("SELECT count(*) AS total FROM jobs WHERE action='free-space' AND status='failed' "
                                          "AND updated_at >= %s", ((now - timedelta(days=7)).isoformat(),)).fetchone()
-    prices = list_prices()
-    cost = sum(estimate_storage_month(prices, size_bytes=int(row["bytes"]), storage_class=row["storage_class"]).estimated_cost_eur
-               for row in connection.execute("SELECT storage_class, COALESCE(sum(size),0) AS bytes FROM archive_versions "
-                                             "WHERE availability='available' GROUP BY storage_class").fetchall())
+    estimate = monthly_estimate(connection, now=now)
+    prices = estimate.prices
     problems = connection.execute("SELECT n.event, n.vault_id, v.name AS vault_name, n.body_key, n.message_params "
                                   "FROM notifications n LEFT JOIN vaults v ON v.id=n.vault_id "
                                   "WHERE n.problem_status='open' ORDER BY n.id").fetchall()
@@ -205,7 +203,10 @@ def weekly_summary(connection: Any, *, now: datetime) -> dict[str, Any]:
             "open_problems": len(problems), "problems": [dict(row) for row in problems],
             "freed_files": int(freed["files"]), "freed_bytes": int(freed["bytes"]),
             "cleanup_blocked": int(cleanup_blocked["total"]),
-            "monthly_cost_estimate": round(cost, 6), "currency": prices.currency,
+            # As the Overview shows it; the list-price total is what the next
+            # month is compared with.
+            "monthly_cost_estimate": estimate.shown_total(), "currency": prices.currency,
+            "monthly_estimate_usd": round(estimate.total, 6),
             "cost_disclaimer": prices.assumptions["disclaimer"]}
 
 

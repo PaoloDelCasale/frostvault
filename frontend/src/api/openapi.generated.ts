@@ -2769,15 +2769,23 @@ export interface components {
             vaults?: components["schemas"]["GeneralOverviewVault"][];
             /** Open Problem Count */
             open_problem_count?: number;
-            /** Monthly Estimate */
+            /**
+             * Monthly Estimate
+             * @description The sum of every Vault, archived_vaults and metadata_backups.
+             */
             monthly_estimate?: number;
+            archived_vaults?: components["schemas"]["GeneralOverviewArchived"];
+            metadata_backups?: components["schemas"]["GeneralOverviewBackups"];
             /** Month */
             month?: string;
             /** Currency */
             currency?: string;
             /** Pricing Effective At */
             pricing_effective_at?: string;
-            /** Previous Month Delta */
+            /**
+             * Previous Month Delta
+             * @description Against the last weekly summary of the previous month; null without one measured the same way.
+             */
             previous_month_delta?: number | null;
             /** Email Configured */
             email_configured?: boolean;
@@ -2789,6 +2797,30 @@ export interface components {
             /** Last Verified Backup */
             last_verified_backup?: string | null;
             metadata_backup_verification?: components["schemas"]["MetadataBackupVerification"];
+        };
+        /**
+         * GeneralOverviewArchived
+         * @description Vaults whose protection was stopped and that still hold cloud content.
+         */
+        GeneralOverviewArchived: {
+            /** Count */
+            count: number;
+            /** Bytes */
+            bytes: number;
+            /** Monthly Estimate */
+            monthly_estimate: number;
+        };
+        /**
+         * GeneralOverviewBackups
+         * @description The metadata backups kept in the System Bucket.
+         */
+        GeneralOverviewBackups: {
+            /** Copies */
+            copies: number;
+            /** Bytes */
+            bytes: number;
+            /** Monthly Estimate */
+            monthly_estimate: number;
         };
         /** GeneralOverviewVault */
         GeneralOverviewVault: {

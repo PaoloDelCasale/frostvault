@@ -56,9 +56,9 @@ from psycopg.types.json import Jsonb
 
 from ..errors import VaultNotFound
 from . import s3
-from .cost_estimates import estimate_storage_month, list_prices
+from .cost_estimates import list_prices
+from .monthly_estimate import storage_month_cost, vault_classes
 from .s3 import ACCESS_DENIED_CODES, error_code
-from .storage_classes import normalize_storage_class
 from .vault_paths import KEY_LAYOUT_BUCKET_ROOT
 
 NAMESPACE = "AWS/S3"
@@ -412,31 +412,14 @@ def summarize_day(storage_bytes: dict[str, Any]) -> dict[str, Any]:
 
 
 def catalog_estimate(connection: Any, vault_id: int) -> dict[str, Any]:
-    """The catalog's own view: versions not known missing, by class, and a Cost Estimate.
-
-    Like the Minimum Storage Duration (``minimum_storage``), a version whose
-    availability is still ``unknown`` counts: it is billed until proven gone.
-    """
+    """The Vault's part of the Monthly Estimate, by the class its versions settle in (#915)."""
     prices = list_prices()
-    rows = connection.execute(
-        """SELECT av.storage_class, count(*) AS versions, COALESCE(sum(av.size), 0) AS bytes
-           FROM archive_versions av JOIN files f ON f.id = av.file_id
-           WHERE f.vault_id = %s AND av.availability <> 'missing'
-           GROUP BY av.storage_class""", (vault_id,)).fetchall()
-    classes: dict[str, dict[str, Any]] = {}
-    for row in rows:
-        storage_class = normalize_storage_class(row["storage_class"])
-        entry = classes.setdefault(storage_class, {"storage_class": storage_class, "versions": 0,
-                                                   "bytes": 0})
-        entry["versions"] += int(row["versions"])
-        entry["bytes"] += int(row["bytes"] or 0)
-    for entry in classes.values():
-        entry["monthly_cost"] = round(estimate_storage_month(
-            prices, size_bytes=entry["bytes"], storage_class=entry["storage_class"]
-        ).estimated_cost_eur, 6)
-    ordered = sorted(classes.values(), key=lambda entry: (
-        CLASS_ORDER.index(entry["storage_class"]) if entry["storage_class"] in CLASS_ORDER
-        else len(CLASS_ORDER), entry["storage_class"]))
+    classes = vault_classes(connection, vault_id).get(vault_id, {})
+    ordered = [{"storage_class": name, "versions": part.versions, "bytes": part.bytes,
+                "monthly_cost": round(storage_month_cost(prices, name, part), 6)}
+               for name, part in sorted(classes.items(), key=lambda item: (
+                   CLASS_ORDER.index(item[0]) if item[0] in CLASS_ORDER
+                   else len(CLASS_ORDER), item[0]))]
     return {
         "versions": sum(entry["versions"] for entry in ordered),
         "bytes": sum(entry["bytes"] for entry in ordered),

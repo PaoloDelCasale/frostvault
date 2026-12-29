@@ -3,6 +3,7 @@ import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Archive, CircleAlert, Clock, Euro, Hourglass, Plus, ShieldCheck } from "lucide-react";
 
 import { apiQueryKeys, fetchBillingExport, fetchGeneralVaults, vaultApi, type GeneralVault, type GeneralOverview, type StatsResponse, type VaultCreationCancelled, type VaultListItem } from "@/api";
+import { MoreDetails } from "@/components/MoreDetails";
 import { ProblemCount } from "@/components/ProblemCount";
 import { VaultStateBadge } from "@/components/VaultStateBadge";
 import { vaultState } from "@/lib/vaultState";
@@ -15,7 +16,7 @@ import { errorMessage } from "@/lib/errorMessage";
 import { cancelledMessage, minutesLeft } from "@/lib/vaultBucket";
 import { cn } from "@/lib/utils";
 import { billedMoney } from "@/components/BilledCost";
-import { formatBytes, formatMonth, formatMoney } from "@/lib/format";
+import { formatBytes, formatMonth, formatMoney, sumOfCents } from "@/lib/format";
 import { vaultFilesUrl } from "@/router";
 
 const STATS_REFRESH_MS = 60_000;
@@ -113,6 +114,14 @@ export function OverviewPage({ vaults, overview }: { vaults: VaultListItem[]; ov
     const order = left < right ? -1 : left > right ? 1 : a.name.localeCompare(b.name);
     return sort.ascending ? order : -order;
   });
+  // What the estimate counts besides the listed Vaults; a part with nothing in
+  // the cloud is not shown. The total is the sum of the rows as they read, so
+  // it always matches them (#915).
+  const extras = [
+    { key: "archived", label: t("overview.archived", { count: overview?.archived_vaults?.count ?? 0 }), part: overview?.archived_vaults },
+    { key: "backups", label: t("overview.backups_row"), part: overview?.metadata_backups },
+  ].flatMap(({ part, ...extra }) => part && part.bytes > 0 ? [{ ...extra, bytes: part.bytes, cost: part.monthly_estimate }] : []);
+  const estimated = overview ? sumOfCents([...rows.map((row) => row.cost ?? 0), ...extras.map((extra) => extra.cost)]) : null;
   const totals = rows.reduce((sum, row) => ({
     protected: sum.protected + row.protected, files: sum.files + row.files, awaiting: sum.awaiting + row.awaiting,
   }), { protected: 0, files: 0, awaiting: 0 });
@@ -189,8 +198,8 @@ export function OverviewPage({ vaults, overview }: { vaults: VaultListItem[]; ov
           value={problems === undefined ? "—" : number.format(problems)}
           detail={problems ? <a href="/problems" className="font-semibold text-ink underline">{t("overview.tile_problems_link")}</a> : t("overview.tile_problems_none")} />
         <Tile testId="tile-cost" icon={<Euro className="size-4" />} label={t("overview.tile_cost", { month: overview?.month?.replace("-", NON_BREAKING_HYPHEN) ?? "—" })}
-          value={overview ? money(overview.monthly_estimate) : "—"}
-          detail={<>{overview ? <span title={t("essential.estimate_note")}>{overview.previous_month_delta === null ? t("essential.no_comparison")
+          value={money(estimated)}
+          detail={<>{overview ? <span title={t("essential.estimate_note")}>{overview.previous_month_delta == null ? t("essential.no_comparison")
             : t("essential.month_delta", { cost: money(overview.previous_month_delta, true) })}</span> : null}
           {billed && <span className="block" data-testid="tile-cost-billed">{t("billed_cost.overview_billed", { month: formatMonth(billed.period, locale), cost: billedMoney(billed.vaults_total, billing.data?.currency, locale) })}</span>}</>} />
       </section>
@@ -212,6 +221,17 @@ export function OverviewPage({ vaults, overview }: { vaults: VaultListItem[]; ov
             <tbody>{sorted.map((row) => <tr key={row.id} className="border-t border-line first:border-t-0 hover:bg-green-soft/40" data-testid="overview-row">
               {columns.map((column) => <td key={column.key} className={cn(cellPadding, "py-2.5", column.numeric && "text-right tabular-nums", column.nowrap && "whitespace-nowrap")}>{cell(row, column.key)}</td>)}
             </tr>)}</tbody>
+            {extras.length > 0 && <tfoot className="border-t border-line">
+              {extras.map((extra) => <tr key={extra.key} className="border-t border-line text-muted first:border-t-0" data-testid={`overview-extra-${extra.key}`}>
+                <th scope="row" colSpan={4} className={cn(cellPadding, "py-2.5 text-left font-normal")}>{extra.label}</th>
+                <td className={cn(cellPadding, "py-2.5 text-right whitespace-nowrap tabular-nums")}>{formatBytes(extra.bytes)}</td>
+                <td className={cn(cellPadding, "py-2.5 text-right whitespace-nowrap tabular-nums")}>{money(extra.cost)}</td><td />
+              </tr>)}
+              <tr className="border-t border-line font-bold" data-testid="overview-cost-total">
+                <th scope="row" colSpan={5} className={cn(cellPadding, "py-2.5 text-left")}>{t("overview.cost_total")}</th>
+                <td className={cn(cellPadding, "py-2.5 text-right whitespace-nowrap tabular-nums")}>{money(estimated)}</td><td />
+              </tr>
+            </tfoot>}
           </table>
         </div>
         <ul className="grid gap-2 @min-[43rem]:hidden" data-testid="overview-cards">{sorted.map((row) => <li key={row.id}>
@@ -224,9 +244,15 @@ export function OverviewPage({ vaults, overview }: { vaults: VaultListItem[]; ov
               <span className="text-muted">{t("overview.col_cost")}</span><span className="text-right tabular-nums">{cell(row, "cost")}</span>
               {row.problems ? <><span className="text-muted">{t("overview.col_problems")}</span><span className="justify-self-end">{cell(row, "problems")}</span></> : null}
             </span>
-          </a></li>)}</ul>
+          </a></li>)}
+          {extras.length > 0 && <li className="grid min-w-0 gap-1 rounded-card border border-line bg-surface p-3 text-sm" data-testid="overview-cost-card">
+            {extras.map((extra) => <span key={extra.key} className="flex items-baseline justify-between gap-3">
+              <span className="min-w-0 text-muted">{extra.label} · {formatBytes(extra.bytes)}</span><span className="whitespace-nowrap tabular-nums">{money(extra.cost)}</span></span>)}
+            <span className="flex items-baseline justify-between gap-3 border-t border-line pt-1 font-bold"><span>{t("overview.cost_total")}</span><span className="whitespace-nowrap tabular-nums">{money(estimated)}</span></span>
+          </li>}</ul>
         </div>
-        <p className="text-xs text-muted">{t("essential.estimate_note")}</p>
+        <div><p className="text-xs text-muted">{t("essential.estimate_note")}</p>
+          <MoreDetails label={t("ui.more_details")} className="text-xs">{t("overview.cost_note.details")}</MoreDetails></div>
       </section>
     </>}
 

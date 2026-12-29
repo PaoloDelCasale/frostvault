@@ -51,7 +51,8 @@ for (const { width, nav, vaults, files } of [
     await mockApi(page, VAULTS.map(({ id, uuid, name }) => ({ id, uuid, name })), {
       "/api/general": {
         vaults: VAULTS.map(({ id, uuid, name, cost, problems }) => ({ id, uuid, name, lifecycle: "active", monthly_estimate: cost, open_problem_count: problems })),
-        open_problem_count: 13, month: "2026-11", monthly_estimate: 11.1, previous_month_delta: -0.2, currency: "EUR",
+        open_problem_count: 13, month: "2026-11", monthly_estimate: 11.77, previous_month_delta: -0.2, currency: "EUR",
+        archived_vaults: { count: 12, bytes: 1023 * GIB, monthly_estimate: 0.54 }, metadata_backups: { copies: 14, bytes: 3 * GIB, monthly_estimate: 0.07 },
       },
       ...Object.fromEntries(VAULTS.map(({ id, states, state, local, cloud }) => [`/api/vaults/${id}/stats`, {
         states, last_known_states: states, protection_state: state, storage: { local_bytes: local * GIB, cloud_bytes: cloud * GIB }, active_jobs: 0, manual_upload: false,
@@ -68,6 +69,7 @@ for (const { width, nav, vaults, files } of [
     await expect(overview.getByText("150.000 / 151.500")).toBeVisible();
     await expect(page.getByTestId(`overview-${vaults === "table" ? "cards" : "table"}`)).toBeHidden();
     if (vaults === "table") await expect(overview.getByRole("columnheader")).toHaveCount(7);
+    await expect(page.getByTestId(vaults === "table" ? "overview-cost-total" : "overview-cost-card")).toBeVisible();
     const sidebar = page.getByTestId("sidebar");
     if (nav === "drawer") await expect(sidebar).toBeHidden();
     else {

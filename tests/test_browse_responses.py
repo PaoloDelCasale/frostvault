@@ -198,6 +198,7 @@ class BrowseResponsesTests(FrostVaultTestCase):
         overview = self.answer("GET", "/api/general")
         self.assertEqual(set(overview), {
             "vaults", "open_problem_count", "month", "monthly_estimate", "previous_month_delta",
+            "archived_vaults", "metadata_backups",
             "currency", "pricing_effective_at", "email_configured", "runs_as_root",
             "dac_override", "cloud_preflight", "last_verified_backup",
             "metadata_backup_verification",
