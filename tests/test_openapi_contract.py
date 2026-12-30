@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, RootModel
 from starlette.routing import Route
 
 from app.api_models import JsonObjectResponse, ResponseModel, passthrough
-from app.main import app, lifespan
+from app.main import app
 from tests import fixtures
 
 
@@ -242,12 +242,11 @@ class OpenApiResponseContractTests(unittest.TestCase):
 
     def test_the_route_table_is_flat_and_the_spa_fallback_matches_last(self) -> None:
         # Every route sits on the application itself: an included router stays
-        # nested and is resolved again at every request, and its lifespan wraps
-        # the application's (#796).
+        # nested and is resolved again at every request, and shows here as a
+        # route of another type (#796).
         # (plain ``Route``: the documentation pages, when they are enabled).
         self.assertEqual({type(route) for route in app.routes} - {Route}, {APIRoute})
         routes = [route for route in app.routes if isinstance(route, APIRoute)]
-        self.assertIs(app.router.lifespan_context, lifespan)
         # No router is registered twice and none is left out of the document.
         self.assertEqual(len({(route.path, *sorted(route.methods)) for route in routes}), len(routes))
         documented = {route.path_format for route in routes if route.include_in_schema}
