@@ -115,6 +115,8 @@ _Avoid_: Protection suspended, Protezione sospesa, Suspended
 The Owner's explicit permanent removal of Cloud-only content after a seven-day
 cancellable delay; it never removes Local Copies and never follows a deletion
 on the server on its own, except through the Owner's opt-in Mirror Cleanup.
+The one exception to Cloud-only is asked for apart: the cloud copies of
+Excluded files still on the server.
 _Avoid_: Purge now, Hide, Sync deletion
 
 **Cloud Duplicate**:
@@ -207,7 +209,8 @@ _Avoid_: Sync, Mirror, Unversioned, Revision
 The protection state of a present Local Copy that automatic upload deliberately
 skips (default noise such as `._*` and `.DS_Store`, or the Vault's own exclusion
 rules). It is not pending work and never counts against a Vault's protection;
-a manual upload remains possible.
+a manual upload remains possible. A cloud copy made before the exclusion stays
+until the Owner asks to delete it; the file on the server is never touched.
 _Avoid_: Ignored, Skipped, Pending
 
 **Excluded Folder**:

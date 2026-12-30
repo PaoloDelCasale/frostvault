@@ -404,6 +404,25 @@ class StartupGuardTests(_GuardFixture):
         self.assertEqual(preview, {"currency": "USD", "early_deletion_cost": 1.5})
         self.assertEqual(dict(setting), {"currency": "USD", "vat_percent": 0, "rates": None})
 
+    def test_existing_cloud_deletions_never_cover_files_on_the_server(self) -> None:
+        """ADR-0061: no request before the upgrade was for excluded files."""
+        _migrate_to(self.dsn, "0024_release_check")
+        group = "00000000-0000-0000-0000-000000000003"
+        self.execute(
+            "INSERT INTO vault_targets(id, provider, bucket, region, key_layout) "
+            "VALUES (1, 's3', 'frostvault-docs-ab12cd34', 'eu-south-1', 'bucket_root')",
+            "INSERT INTO vaults(id, target_id, name, source_root) VALUES (1, 1, 'Docs', '/sources/docs')",
+            f"INSERT INTO job_groups(id, vault_id, path, created_at) VALUES ('{group}', 1, '', now())",
+            f"INSERT INTO cloud_purge_requests(group_id, automatic) VALUES ('{group}', true)")
+        self.assertIs(prepare_schema(self.dsn), SchemaState.OUTDATED)
+        self.assertEqual(_revision(self.database), [HEAD_SCHEMA_REVISION])
+        with self.database.connect() as connection:
+            request = connection.execute("SELECT excluded_files FROM cloud_purge_requests").fetchone()
+            self.assertFalse(request["excluded_files"])
+            with self.assertRaises(psycopg.errors.CheckViolation):
+                connection.execute("UPDATE cloud_purge_requests SET excluded_files=true")
+            connection.rollback()
+
     def test_catalog_of_the_previous_revision_gets_mirror_cleanup_off(self) -> None:
         """#771: every Vault starts with Mirror Cleanup off, never run, no totals,
         and every existing automatic request stays the Duplicate Cleanup's."""

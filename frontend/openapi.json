@@ -3703,7 +3703,7 @@
     "/api/vaults/{vault_id}/exclusions/exclude": {
       "post": {
         "summary": "Exclude Vault Item",
-        "description": "\u00abExclude from the Vault\u00bb: add the item's own rule (#754).\n\nA folder gets ``path/**`` (an Excluded Folder), a file its exact path. Cloud\ncopies stay; the files become Excluded.",
+        "description": "\u00abExclude from the Vault\u00bb: add the item's own rule (#754).\n\nA folder gets ``path/**`` (an Excluded Folder), a file its exact path. Cloud\ncopies stay: a Protected file stays Protected, one waiting for upload\nbecomes Excluded.",
         "operationId": "exclude_vault_item_api_vaults__vault_id__exclusions_exclude_post",
         "parameters": [
           {
@@ -5461,6 +5461,11 @@
             "type": "boolean",
             "title": "Duplicates Only"
           },
+          "excluded_files": {
+            "type": "boolean",
+            "title": "Excluded Files",
+            "description": "The files are excluded from upload and still on the server (ADR-0061)."
+          },
           "eligible_count": {
             "type": "integer",
             "title": "Eligible Count"
@@ -5528,6 +5533,7 @@
           "fingerprint",
           "mode",
           "duplicates_only",
+          "excluded_files",
           "eligible_count",
           "eligible_bytes",
           "duplicate_count",
@@ -5604,12 +5610,17 @@
             "type": "boolean",
             "title": "Duplicates Only",
             "default": false
+          },
+          "excluded_files": {
+            "type": "boolean",
+            "title": "Excluded Files",
+            "default": false
           }
         },
         "additionalProperties": false,
         "type": "object",
         "title": "CloudDeletionPreviewRequest",
-        "description": "Exact files (``path``/``paths``), recursive folders (``is_directory`` or\n``directories``) or a whole list view (``listing``), mixed freely.\n\nOne exact file is all-or-nothing; any other selection covers only its\neligible files (#723). ``duplicates_only`` keeps only Cloud Duplicates."
+        "description": "Exact files (``path``/``paths``), recursive folders (``is_directory`` or\n``directories``) or a whole list view (``listing``), mixed freely.\n\nOne exact file is all-or-nothing; any other selection covers only its\neligible files (#723). ``duplicates_only`` keeps only Cloud Duplicates.\n``excluded_files`` covers instead the excluded files still on the server,\nin named files and folders only (ADR-0061)."
       },
       "CloudDeletionSettings": {
         "properties": {
@@ -5631,6 +5642,16 @@
           "present_locally": {
             "type": "integer",
             "title": "Present Locally"
+          },
+          "not_on_server": {
+            "type": "integer",
+            "title": "Not On Server",
+            "description": "Only with excluded_files: the cloud may hold the only copy."
+          },
+          "not_excluded": {
+            "type": "integer",
+            "title": "Not Excluded",
+            "description": "Only with excluded_files: the Vault still uploads the file."
           },
           "pending_work": {
             "type": "integer",
@@ -5657,6 +5678,8 @@
         "type": "object",
         "required": [
           "present_locally",
+          "not_on_server",
+          "not_excluded",
           "pending_work",
           "pending_cleanup",
           "conflict",
@@ -5782,6 +5805,11 @@
           "duplicates_only": {
             "type": "boolean",
             "title": "Duplicates Only",
+            "default": false
+          },
+          "excluded_files": {
+            "type": "boolean",
+            "title": "Excluded Files",
             "default": false
           },
           "confirmation": {

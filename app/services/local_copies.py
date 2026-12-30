@@ -276,7 +276,7 @@ class LocalCopies:
             )
         revoke_deletion_consents(
             self.connection, vault_id, list(file_ids.values()), max(observed),
-            reason="Cancelled: the Local Copy reappeared",
+            reason="Cancelled: the Local Copy reappeared", observed=True,
         )
         mark_paths_dirty(self.connection, vault_id, paths)
         return {path: file_ids[path] for path in paths}

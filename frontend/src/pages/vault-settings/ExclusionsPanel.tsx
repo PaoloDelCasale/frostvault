@@ -80,6 +80,7 @@ export function ExclusionsPanel({ vaultId, onNotice, onStored }: {
   return <div className="grid gap-5" data-testid="exclusions-panel">
     {loadError && <p role="alert" className="text-sm text-destructive">{loadError}</p>}
     <p className="text-sm">{t("exclusions.cloud_kept")}</p>
+    <p className="text-sm text-muted">{t("exclusions.cloud_delete_hint")}</p>
     <section className="grid gap-2" aria-labelledby={`exclude-rules-${vaultId}`}>
       <h4 id={`exclude-rules-${vaultId}`} className="font-semibold">{t("exclusions.exclude_title")}</h4>
       {policy && <RuleList field="exclude_globs" rules={policy.exclude_globs ?? []} busy={busy} onAdd={(rule) => edit("exclude_globs", "add", rule)} onRemove={(rule) => setRemoving({ field: "exclude_globs", rule })} />}

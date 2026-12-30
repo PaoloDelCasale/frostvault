@@ -37,6 +37,15 @@ Cloud Duplicate and never a Mirror Cleanup candidate, and an automatic group
 skips such a member at execution. The Owner's explicit deletions still cover
 it; their preview counts it apart (``released_count``).
 
+Excluded files (ADR-0061): the one deletion of files that are still on the
+server. The Owner asks for it apart (``excluded_files``) and it covers only
+files the Vault's upload rules exclude whose Local Copy is present, to get
+back the space of something uploaded by mistake; a Cloud-only file is never
+part of it. Its members are revoked one by one, like an automatic group's: at
+execution a file no longer on the server, or included again, keeps its cloud
+copy. Observing the Local Copy is what the consent expects, so it revokes
+nothing; including a file again does, at once (``revoke_included``).
+
 Retention Lock (#736, ADR-0050): in a Vault Bucket with a Governance Retention
 Lock a consented Current may still be locked when the delay elapses. It is not
 deleted early (FrostVault has no bypass) and its Job does not fail: it waits
@@ -50,6 +59,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import stat
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -68,7 +78,7 @@ from .vault_paths import vault_object_prefix
 from .component_health import load_vault_health
 from .directory_aggregates import mark_paths_dirty
 from .protection_states import (CURRENT_JOIN_SQL, PROTECTED_SQL, STATES, VISIBLE_SQL,
-                                masked_state_sql, observation_is_unconfirmed)
+                                masked_state_sql, observation_is_unconfirmed, path_excluded_sql)
 
 DELETION_DELAY_SECONDS = 7 * 24 * 60 * 60
 REASON_MAX_LENGTH = 500
@@ -87,9 +97,14 @@ class SelectionChanged(CloudDeletionError):
 # Why an automatic group skips a member left by a Local Release (ADR-0058).
 LOCAL_RELEASE_SKIP = "Space freed by FrostVault: kept only in the cloud"
 
+# Why a member of a deletion of excluded files is skipped (ADR-0061).
+INCLUDED_AGAIN = "The file is no longer excluded"
+
 # Why a file of a folder selection is skipped (#723), in the order they are tested.
-SKIP_REASONS = ("present_locally", "pending_work", "pending_cleanup", "conflict",
-                "not_verified", "no_exact_version")
+# The first belongs to the Cloud-only selections, the next two to the excluded
+# files' (ADR-0061); the others to both.
+SKIP_REASONS = ("present_locally", "not_on_server", "not_excluded", "pending_work",
+                "pending_cleanup", "conflict", "not_verified", "no_exact_version")
 
 
 @dataclass(frozen=True)
@@ -121,6 +136,8 @@ class DeletionPreview:
     fingerprint: str = ""
     mode: str = "exact"
     duplicates_only: bool = False
+    # The files are excluded from upload and still on the server (ADR-0061).
+    excluded_files: bool = False
     eligible_count: int = 0
     eligible_bytes: int = 0
     duplicate_count: int = 0
@@ -138,17 +155,17 @@ class DeletionPreview:
 
     @property
     def no_local_copy_count(self) -> int:
-        return self.eligible_count - self.duplicate_count
+        return 0 if self.excluded_files else self.eligible_count - self.duplicate_count
 
     @property
     def no_local_copy_bytes(self) -> int:
-        return self.eligible_bytes - self.duplicate_bytes
+        return 0 if self.excluded_files else self.eligible_bytes - self.duplicate_bytes
 
     def as_dict(self) -> dict[str, Any]:
         return dict(object_count=self.object_count, version_count=self.version_count,
                     delete_marker_count=self.delete_marker_count, byte_count=self.byte_count,
                     fingerprint=self.fingerprint, mode=self.mode,
-                    duplicates_only=self.duplicates_only,
+                    duplicates_only=self.duplicates_only, excluded_files=self.excluded_files,
                     eligible_count=self.eligible_count, eligible_bytes=self.eligible_bytes,
                     duplicate_count=self.duplicate_count, duplicate_bytes=self.duplicate_bytes,
                     no_local_copy_count=self.no_local_copy_count,
@@ -198,11 +215,13 @@ def require_local_absence(vault: dict[str, Any], paths: list[str]) -> None:
 
 
 def _present_paths(vault: dict[str, Any], paths: list[str], *,
-                   first_only: bool = False) -> set[str]:
+                   first_only: bool = False, regular: bool = False) -> set[str]:
     """The paths with a local entry; anything that is not proven absence raises.
 
     ``first_only`` raises at the first present entry (an exact selection);
     otherwise the present paths are returned so a folder selection skips them.
+    ``regular`` counts only regular files: a folder or symbolic link in the
+    place of a file is not its copy (ADR-0061).
     """
     present: set[str] = set()
     access = source_layout.vault_local_access(vault["source_root"])
@@ -249,8 +268,10 @@ def _present_paths(vault: dict[str, Any], paths: list[str], *,
                     parent = child
                 else:
                     try:
-                        os.stat(relative.name, dir_fd=parent, follow_symlinks=False)
+                        entry = os.stat(relative.name, dir_fd=parent, follow_symlinks=False)
                     except FileNotFoundError:
+                        continue
+                    if regular and not stat.S_ISREG(entry.st_mode):
                         continue
                     if first_only:
                         raise CloudDeletionError("api.cloud_deletion.present_locally")
@@ -336,13 +357,22 @@ def _files_by_id(connection: Any, file_ids: list[str]) -> list[dict[str, Any]]:
     ).fetchall()
 
 
-def _row_problem(row: dict[str, Any], prefix: str, own_group: str | None) -> str | None:
-    """Why one live file row cannot be consented (a message key), or None when it can."""
-    if (row["local_presence"] not in {None, "missing"} or row["held_version_id"] is not None
+def _row_problem(row: dict[str, Any], prefix: str, own_group: str | None, *,
+                 excluded: bool = False) -> str | None:
+    """Why one live file row cannot be consented (a message key), or None when it can.
+
+    ``excluded``: a deletion of excluded files (ADR-0061), whose Local Copy
+    must be present; the caller checks the upload rules and the disk.
+    """
+    if excluded and row["local_presence"] != "present":
+        return "api.cloud_deletion.local_copy_required"
+    if (not excluded and row["local_presence"] not in {None, "missing"}
+            or row["held_version_id"] is not None
             or row["current_version_id"] is None or row["replacing_version_id"] is not None
             or row["integrity"] != "verified" or row["availability"] != "available"
             or not row["path"]):
-        return "api.cloud_deletion.cloud_only_required"
+        return ("api.cloud_deletion.not_verified" if excluded
+                else "api.cloud_deletion.cloud_only_required")
     if (row["other_versions"] or row["attempt_open"]
             or (row["batch_open"] and (own_group is None
                                        or str(row["batch_group"] or "") != str(own_group)))):
@@ -369,13 +399,15 @@ def _busy_files(connection: Any, file_ids: list[str], own_group: str | None) -> 
 
 
 def _validate_files(connection: Any, vault: dict[str, Any], files: list[dict[str, Any]],
-                    *, own_group: str | None = None, check_local: bool = True) -> None:
-    """Every selected file is Cloud-only with exactly one consentable version."""
+                    *, own_group: str | None = None, check_local: bool = True,
+                    excluded: bool = False) -> None:
+    """Every selected file is Cloud-only (or, with ``excluded``, still on the
+    server) with exactly one consentable version."""
     if observation_is_unconfirmed(load_vault_health(connection, int(vault["id"]))):
         raise CloudDeletionError("api.cloud_deletion.observations_unconfirmed")
     prefix = vault_object_prefix(vault)
     for row in files:
-        problem = _row_problem(row, prefix, own_group)
+        problem = _row_problem(row, prefix, own_group, excluded=excluded)
         if problem:
             raise CloudDeletionError(problem)
     if _busy_files(connection, [str(r["file_id"]) for r in files], own_group):
@@ -399,11 +431,14 @@ class _Selection:
     # Cloud Duplicates of the whole Vault (#726, #729): every file with a
     # Current and no Local Copy, the only files that can be eligible.
     cloud_only: bool = False
+    # Only excluded files still on the server (ADR-0061); never strict.
+    excluded: bool = False
 
     @property
     def strict(self) -> bool:
         return self.whole_vault or (
-            len(self.files) == 1 and not self.directories and self.listing is None)
+            len(self.files) == 1 and not self.directories and self.listing is None
+            and not self.excluded)
 
     @property
     def group_path(self) -> str:
@@ -415,7 +450,11 @@ class _Selection:
 
 
 def _selection(*, paths: list[str], is_directory: bool, whole_vault: bool,
-               directories: list[str] | None, listing: ListingFilter | None) -> _Selection:
+               directories: list[str] | None, listing: ListingFilter | None,
+               excluded: bool = False) -> _Selection:
+    if excluded and (whole_vault or listing is not None):
+        # Named items only: never a whole view or Vault of files on the server.
+        raise CloudDeletionError("api.cloud_deletion.invalid_paths")
     if whole_vault:
         return _Selection(whole_vault=True)
     folders = list(directories or [])
@@ -435,7 +474,8 @@ def _selection(*, paths: list[str], is_directory: bool, whole_vault: bool,
             _require_paths([listing.directory])
     if not files and not folders and listing is None:
         raise CloudDeletionError("api.cloud_deletion.invalid_paths")
-    return _Selection(tuple(dict.fromkeys(files)), tuple(dict.fromkeys(folders)), listing)
+    return _Selection(tuple(dict.fromkeys(files)), tuple(dict.fromkeys(folders)), listing,
+                      excluded=excluded)
 
 
 def _unconfirmed(connection: Any, vault: dict[str, Any]) -> Any:
@@ -510,13 +550,16 @@ def _selection_sql(connection: Any, vault: dict[str, Any],
 # One row per selected file and why it is skipped, in SQL: no per-file Python
 # work for the (possibly huge) skipped part of a folder. The same facts as
 # _validate_files, which still revalidates the eligible set before consent.
+# ``{presence}`` is what the selection requires of the Local Copy.
+_CLOUD_ONLY_PRESENCE = (
+    "WHEN f.local_presence IS NOT NULL AND f.local_presence <> 'missing' THEN 'present_locally'")
 _CLASSIFY_SQL = f"""
 WITH c AS MATERIALIZED (
     SELECT f.id AS file_id, f.path, f.current_version_id, cur.size, f.local_seen_at,
       f.local_released_at, cur.storage_class, cur.storage_class_since, cur.created_at AS version_created_at,
       cur.copy_attempt_id IS NOT NULL AS copied,
       CASE
-        WHEN f.local_presence IS NOT NULL AND f.local_presence <> 'missing' THEN 'present_locally'
+        {{presence}}
         WHEN f.current_version_id IS NULL THEN 'not_verified'
         WHEN f.replacing_version_id IS NOT NULL
           OR EXISTS (SELECT 1 FROM upload_attempts a WHERE a.file_id = f.id AND a.settled_at IS NULL)
@@ -554,6 +597,26 @@ SELECT NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, reason, count
 WHERE reason <> 'eligible'
 GROUP BY reason
 """
+
+
+def _classify(connection: Any, vault: dict[str, Any], where: str, params: list[Any], *,
+              excluded: bool = False) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """The eligible files of a selection and the skipped counts per reason.
+
+    ``excluded`` (ADR-0061) asks for excluded files still on the server; what
+    has no cloud copy at all is not part of the question and is not counted.
+    """
+    presence = _CLOUD_ONLY_PRESENCE
+    if excluded:
+        from .operation_policies import get_policy
+        rule = path_excluded_sql(get_policy(connection, int(vault["id"])))
+        presence = ("WHEN f.local_presence IS DISTINCT FROM 'present' THEN 'not_on_server'"
+                    f" WHEN NOT ({rule}) THEN 'not_excluded'")
+        where = f"{where} AND f.current_version_id IS NOT NULL"
+    rows = connection.execute(_CLASSIFY_SQL.format(presence=presence, selection=where),
+                              [vault_object_prefix(vault), int(vault["id"]), *params]).fetchall()
+    return ([r for r in rows if r["reason"] == "eligible"],
+            {r["reason"]: int(r["n"]) for r in rows if r["reason"] != "eligible"})
 
 
 def _duplicate_ids(connection: Any, vault: dict[str, Any], file_ids: list[str]) -> set[str]:
@@ -631,17 +694,22 @@ def _resolve(connection: Any, vault: dict[str, Any], selection: _Selection, *,
         if observation_is_unconfirmed(load_vault_health(connection, int(vault["id"]))):
             raise CloudDeletionError("api.cloud_deletion.observations_unconfirmed")
         where, params = _selection_sql(connection, vault, selection)
-        rows = connection.execute(_CLASSIFY_SQL.format(selection=where),
-                                  [vault_object_prefix(vault), int(vault["id"]), *params]).fetchall()
-        eligible = [r for r in rows if r["reason"] == "eligible"]
-        skipped = {r["reason"]: int(r["n"]) for r in rows if r["reason"] != "eligible"}
+        eligible, skipped = _classify(connection, vault, where, params, excluded=selection.excluded)
         # Local absence is proven for the eligible files only; an entry the
         # catalog has not observed yet is skipped like any present file.
-        present = _present_paths(vault, [r["path"] for r in eligible]) if eligible else set()
-        if present:
+        present = (_present_paths(vault, [r["path"] for r in eligible], regular=selection.excluded)
+                   if eligible else set())
+        if selection.excluded:
+            # An Excluded Folder is not observed (ADR-0044): the disk decides.
+            gone = sum(1 for r in eligible if r["path"] not in present)
+            if gone:
+                eligible = [r for r in eligible if r["path"] in present]
+                skipped["not_on_server"] = skipped.get("not_on_server", 0) + gone
+        elif present:
             eligible = [r for r in eligible if r["path"] not in present]
             skipped["present_locally"] = skipped.get("present_locally", 0) + len(present)
-        duplicates = _duplicate_ids(connection, vault, [str(r["file_id"]) for r in eligible])
+        duplicates = set() if selection.excluded else _duplicate_ids(
+            connection, vault, [str(r["file_id"]) for r in eligible])
         mode = "selection"
     chosen = ([f for f in eligible if str(f["file_id"]) in duplicates]
               if duplicates_only else eligible)
@@ -649,7 +717,8 @@ def _resolve(connection: Any, vault: dict[str, Any], selection: _Selection, *,
     duplicate_rows = [f for f in eligible if str(f["file_id"]) in duplicates]
     preview = DeletionPreview(
         len(chosen), len(chosen), 0, size(chosen), fingerprint=_fingerprint(chosen), mode=mode,
-        duplicates_only=duplicates_only, eligible_count=len(eligible), eligible_bytes=size(eligible),
+        duplicates_only=duplicates_only, excluded_files=selection.excluded,
+        eligible_count=len(eligible), eligible_bytes=size(eligible),
         duplicate_count=len(duplicate_rows), duplicate_bytes=size(duplicate_rows), skipped=skipped,
         released_count=sum(1 for f in chosen if f["local_released_at"] is not None),
         minimum_storage=minimum_storage_summary(connection, vault, chosen),
@@ -661,10 +730,11 @@ def preview_selection(connection: Any, *, vault_id: int, paths: list[str],
                       is_directory: bool = False, whole_vault: bool = False,
                       directories: list[str] | None = None,
                       listing: ListingFilter | None = None,
-                      duplicates_only: bool = False) -> DeletionPreview:
+                      duplicates_only: bool = False,
+                      excluded_files: bool = False) -> DeletionPreview:
     vault = lock_vault(connection, vault_id)
     selection = _selection(paths=paths, is_directory=is_directory, whole_vault=whole_vault,
-                           directories=directories, listing=listing)
+                           directories=directories, listing=listing, excluded=excluded_files)
     return _resolve(connection, vault, selection, duplicates_only=duplicates_only)[1]
 
 
@@ -683,11 +753,14 @@ def schedule_cloud_purge(connection: Any, *, vault_id: int, paths: list[str],
                          directories: list[str] | None = None,
                          listing: ListingFilter | None = None,
                          duplicates_only: bool = False,
+                         excluded_files: bool = False,
                          fingerprint: str | None = None) -> ScheduledDeletion:
     """Record the consent: one group, its request and one pending Job per file.
 
     A folder, multi-item or list selection schedules exactly the set its
     preview listed: ``fingerprint`` must match the recomputed one (#723).
+    With ``excluded_files`` it covers only the excluded files still on the
+    server (ADR-0061).
     """
     vault = lock_vault(connection, vault_id)
     if vault["lifecycle"] != "active" or vault.get("root_released_at"):
@@ -699,16 +772,17 @@ def schedule_cloud_purge(connection: Any, *, vault_id: int, paths: list[str],
     reason = owner_reason(reason)
     requested = _aware(requested_at)
     selection = _selection(paths=paths, is_directory=is_directory, whole_vault=whole_vault,
-                           directories=directories, listing=listing)
+                           directories=directories, listing=listing, excluded=excluded_files)
     files, preview = _resolve(connection, vault, selection, duplicates_only=duplicates_only)
     if (fingerprint is not None or not selection.strict) and fingerprint != preview.fingerprint:
         raise SelectionChanged("api.cloud_purge_selection_changed")
     if not files:
-        raise CloudDeletionError("api.cloud_deletion.none_selected")
+        raise CloudDeletionError("api.cloud_deletion.none_excluded" if selection.excluded
+                                 else "api.cloud_deletion.none_selected")
     if not selection.strict:
         # The eligible set passes the very checks of an exact selection.
         _validate_files(connection, vault, _files_by_id(connection, [str(f["file_id"]) for f in files]),
-                        check_local=False)
+                        check_local=False, excluded=selection.excluded)
     return _record_consent(connection, vault_id=vault_id, files=files, preview=preview,
                            group_path=selection.group_path, actor=actor, requested=requested,
                            requested_at=requested_at, reason=reason, origin=origin)
@@ -726,10 +800,10 @@ def _record_consent(connection: Any, *, vault_id: int, files: list[dict[str, Any
         (group_id, vault_id, group_path, requested_at))
     connection.execute(
         """INSERT INTO cloud_purge_requests(group_id, reason, stop_protection, automatic,
-                                            mirror_cleanup)
-           VALUES (%s, %s, %s, %s, %s)""",
+                                            mirror_cleanup, excluded_files)
+           VALUES (%s, %s, %s, %s, %s, %s)""",
         (group_id, reason, origin == "stop-protection", origin == "automatic",
-         origin == "automatic" and mirror))
+         origin == "automatic" and mirror, preview.excluded_files))
     rows = connection.execute(
         """INSERT INTO jobs(vault_id, file_id, archive_version_id, group_id, action, status,
                             origin, total_bytes, requested_at, updated_at, run_after)
@@ -748,7 +822,8 @@ def _record_consent(connection: Any, *, vault_id: int, files: list[dict[str, Any
                        pending_until=pending_until, preview=preview.as_dict(),
                        stop_protection=origin == "stop-protection",
                        automatic=origin == "automatic",
-                       mirror_cleanup=origin == "automatic" and mirror)
+                       mirror_cleanup=origin == "automatic" and mirror,
+                       excluded_files=preview.excluded_files)
     return ScheduledDeletion(group_id, job_ids, preview, pending_until)
 
 
@@ -766,15 +841,12 @@ def cloud_duplicates(connection: Any,
     if observation_is_unconfirmed(load_vault_health(connection, int(vault["id"]))):
         raise CloudDeletionError("api.cloud_deletion.observations_unconfirmed")
     where, params = _selection_sql(connection, vault, _Selection(cloud_only=True))
-    rows = connection.execute(_CLASSIFY_SQL.format(selection=where),
-                              [vault_object_prefix(vault), int(vault["id"]), *params]).fetchall()
-    eligible = [r for r in rows if r["reason"] == "eligible"]
+    eligible, skipped = _classify(connection, vault, where, params)
     duplicates = _duplicate_ids(connection, vault, [str(r["file_id"]) for r in eligible])
     chosen = [r for r in eligible if str(r["file_id"]) in duplicates]
     # Always called, even with nothing left to check: an unreadable root or a
     # changed identity must raise, so a count of zero is never a guess (#729).
     present = _present_paths(vault, [r["path"] for r in chosen])
-    skipped = {r["reason"]: int(r["n"]) for r in rows if r["reason"] != "eligible"}
     if present:
         skipped["present_locally"] = skipped.get("present_locally", 0) + len(present)
     return [r for r in chosen if r["path"] not in present], skipped
@@ -810,14 +882,11 @@ def cloud_only_files(connection: Any, vault: dict[str, Any], *,
     where, params = _selection_sql(connection, vault, _Selection(cloud_only=True))
     scope, scope_params = _in_folders_sql(list(folders or []))
     scope = f"{scope} AND f.local_released_at IS NULL"
-    rows = connection.execute(_CLASSIFY_SQL.format(selection=f"{where} AND {scope}"),
-                              [vault_object_prefix(vault), int(vault["id"]), *params,
-                               *scope_params]).fetchall()
-    eligible = [r for r in rows if r["reason"] == "eligible"]
+    eligible, skipped = _classify(connection, vault, f"{where} AND {scope}",
+                                  [*params, *scope_params])
     # Always called, even with nothing left to check: an unreadable root must
     # raise, so a count of zero is never a guess (#729).
     present = _present_paths(vault, [r["path"] for r in eligible])
-    skipped = {r["reason"]: int(r["n"]) for r in rows if r["reason"] != "eligible"}
     if present:
         skipped["present_locally"] = skipped.get("present_locally", 0) + len(present)
     return [r for r in eligible if r["path"] not in present], skipped
@@ -1003,8 +1072,9 @@ def validate_execution(connection: Any, *, vault_id: int, group_id: str, at: str
     file is still Cloud-only and the request still matches the Vault's
     lifecycle (an ordinary deletion only while active, a Stop Protection one
     only while stopping). Anything else cancels the whole group, except in an
-    automatic group (#726): there a file that no longer qualifies is revoked
-    alone (its Job id is added to ``revoked``) and the others proceed.
+    automatic group (#726) or one of excluded files (ADR-0061): there a file
+    that no longer qualifies is revoked alone (its Job id is added to
+    ``revoked``) and the others proceed.
     """
     vault = lock_vault(connection, vault_id)
     rows = _group_jobs(connection, vault_id, group_id)
@@ -1026,9 +1096,11 @@ def validate_execution(connection: Any, *, vault_id: int, group_id: str, at: str
                 raise CloudDeletionError("api.cloud_deletion.delay_not_elapsed")
         files = {str(f["file_id"]): f for f in _files_by_id(
             connection, [str(r["file_id"]) for r in active])}
-        if request.get("automatic"):
-            invalid = _automatic_invalid(connection, vault, active, files, group_id,
-                                         mirror=bool(request.get("mirror_cleanup")))
+        excluded = bool(request["excluded_files"])
+        if request.get("automatic") or excluded:
+            invalid = _invalid_members(connection, vault, active, files, group_id,
+                                       mirror=bool(request.get("mirror_cleanup")),
+                                       excluded=excluded)
             dropped = [r for r in active if str(r["file_id"]) in invalid]
             if dropped:
                 _revoke_members(connection, dropped, invalid, files, at=at)
@@ -1047,15 +1119,18 @@ def validate_execution(connection: Any, *, vault_id: int, group_id: str, at: str
     return True
 
 
-def _automatic_invalid(connection: Any, vault: dict[str, Any], active: list[dict[str, Any]],
-                       files: dict[str, dict[str, Any]], group_id: str, *,
-                       mirror: bool = False) -> dict[str, str]:
-    """``{file_id: why}`` for the members of an automatic group that no longer qualify.
+def _invalid_members(connection: Any, vault: dict[str, Any], active: list[dict[str, Any]],
+                     files: dict[str, dict[str, Any]], group_id: str, *,
+                     mirror: bool = False, excluded: bool = False) -> dict[str, str]:
+    """``{file_id: why}`` for the members that no longer qualify, in a group
+    whose members are revoked one by one (automatic, or of excluded files).
 
     Each member must still be exactly what it consented to, Cloud-only with no
     other work, not left by a Local Release (ADR-0058, a request scheduled
     before the release was recorded), absent locally and, unless the group is
-    a Mirror Cleanup's (#771), a Cloud Duplicate. What concerns the whole
+    a Mirror Cleanup's (#771), a Cloud Duplicate. A member of an ``excluded``
+    group (ADR-0061) must instead still be excluded and a regular file on the
+    server: otherwise the cloud may hold the only copy. What concerns the whole
     Vault (unconfirmed observations, an unreadable root) raises instead and
     cancels the group.
     """
@@ -1070,7 +1145,7 @@ def _automatic_invalid(connection: Any, vault: dict[str, Any], active: list[dict
                 or str(live["current_version_id"] or "") != str(row["archive_version_id"])):
             invalid[file_id] = "Cloud content changed after confirmation"
             continue
-        problem = _row_problem(live, prefix, group_id)
+        problem = _row_problem(live, prefix, group_id, excluded=excluded)
         if problem:
             invalid[file_id] = translate(problem, locale=DEFAULT_LOCALE)
         elif live["local_released_at"] is not None:
@@ -1079,6 +1154,16 @@ def _automatic_invalid(connection: Any, vault: dict[str, Any], active: list[dict
     for file_id in _busy_files(connection, remaining, group_id):
         invalid[file_id] = "Selected file has pending work"
     remaining = [file_id for file_id in remaining if file_id not in invalid]
+    if excluded:
+        included = _included_paths(connection, vault, [files[f]["path"] for f in remaining])
+        present = _present_paths(vault, [files[f]["path"] for f in remaining], regular=True)
+        for file_id in remaining:
+            if files[file_id]["path"] in included:
+                invalid[file_id] = INCLUDED_AGAIN
+            elif files[file_id]["path"] not in present:
+                invalid[file_id] = translate("api.cloud_deletion.local_copy_required",
+                                             locale=DEFAULT_LOCALE)
+        return invalid
     present = _present_paths(vault, [files[file_id]["path"] for file_id in remaining])
     for file_id in remaining:
         if files[file_id]["path"] in present:
@@ -1093,9 +1178,40 @@ def _automatic_invalid(connection: Any, vault: dict[str, Any], active: list[dict
     return invalid
 
 
+def _included_paths(connection: Any, vault: dict[str, Any], paths: list[str]) -> set[str]:
+    """The ``paths`` the Vault's current upload rules do not exclude."""
+    from .operation_policies import AutoUploadPathMatcher, get_policy
+    included = AutoUploadPathMatcher(get_policy(connection, int(vault["id"])))
+    return {path for path in paths if included(path)}
+
+
+def revoke_included(connection: Any, vault: dict[str, Any], *, at: str) -> int:
+    """Withdraw the pending deletions of excluded files that are included again.
+
+    Called when the Vault's upload rules change, in the same transaction and
+    holding the Vault row: including a file again asks to protect it, and a
+    waiting deletion would also hold back its next upload (ADR-0061).
+    """
+    rows = connection.execute(
+        """SELECT j.*, f.path FROM jobs j
+           JOIN cloud_purge_requests r ON r.group_id = j.group_id AND r.excluded_files
+           JOIN files f ON f.id = j.file_id
+           WHERE j.vault_id=%s AND j.action='cloud-purge' AND j.status='pending_delay'
+           ORDER BY j.requested_at, j.id FOR UPDATE OF j""", (int(vault["id"]),)).fetchall()
+    included = _included_paths(connection, vault, [r["path"] for r in rows])
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        if row["path"] in included:
+            groups.setdefault(str(row["group_id"]), []).append(row)
+    for members in groups.values():
+        _revoke_members(connection, members, {str(r["file_id"]): INCLUDED_AGAIN for r in members},
+                        {str(r["file_id"]): r for r in members}, at=at)
+    return sum(len(members) for members in groups.values())
+
+
 def _revoke_members(connection: Any, rows: list[dict[str, Any]], reasons: dict[str, str],
                     files: dict[str, dict[str, Any]], *, at: str) -> None:
-    """Cancel some members of an automatic group, each with its reason, and record it."""
+    """Cancel some members of a group, each with its reason, and record it."""
     by_reason: dict[str, list[dict[str, Any]]] = {}
     for row in rows:
         by_reason.setdefault(reasons[str(row["file_id"])], []).append(row)

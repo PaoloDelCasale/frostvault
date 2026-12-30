@@ -73,14 +73,17 @@ def id_text(value: Any) -> str | None:
 
 
 def revoke_deletion_consents(
-    connection: Any, vault_id: int, file_ids: Sequence[Any], at: Any, *, reason: str
+    connection: Any, vault_id: int, file_ids: Sequence[Any], at: Any, *, reason: str,
+    observed: bool = False,
 ) -> None:
     """Permanently revoke pending Delayed Cloud Deletions of these files.
 
     The whole selection is revoked, never left partially authorized: a
     reappearance or rename is new evidence the consent never covered.
-    An automatic group (Automatic Duplicate Cleanup, ADR-0048) loses only
-    these files: each of its members was chosen on its own evidence.
+    An automatic group (Automatic Duplicate Cleanup, ADR-0048) and one of
+    excluded files (ADR-0061) lose only these files: each of their members
+    stands on its own evidence. ``observed``: a Local Copy was seen, which is
+    what a deletion of excluded files expects, so it is left alone.
     Callers already hold the Vault lock.
     """
     ids = [str(file_id) for file_id in file_ids if file_id]
@@ -92,6 +95,10 @@ def revoke_deletion_consents(
             UPDATE jobs
             SET status='cancelled', message=%s, updated_at=%s, finished_at=%s
             WHERE vault_id=%s AND {DELETION_CONSENT_SQL}
+              AND NOT (%s AND EXISTS (
+                  SELECT 1 FROM cloud_purge_requests own
+                  WHERE own.group_id = jobs.group_id AND own.excluded_files
+              ))
               AND (
                   file_id = ANY(%s::uuid[])
                   OR group_id IN (
@@ -103,10 +110,10 @@ def revoke_deletion_consents(
                         AND NOT EXISTS (
                             SELECT 1 FROM cloud_purge_requests request
                             WHERE request.group_id = consent.group_id
-                              AND request.automatic
+                              AND (request.automatic OR request.excluded_files)
                         )
                   )
               )
             """,
-        (reason, stamp, stamp, vault_id, ids, vault_id, ids),
+        (reason, stamp, stamp, vault_id, observed, ids, vault_id, ids),
     )

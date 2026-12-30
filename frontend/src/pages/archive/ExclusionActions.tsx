@@ -15,14 +15,17 @@ import { EXCLUSIONS_SECTION, hasGlobCharacters, ownRule } from "./exclusionRules
 type Translate = (key: string, params?: Record<string, string | number>) => string;
 
 /** A file or folder the Owner can exclude from, or include again in, the Vault (#754). */
-export type ExclusionTarget = { path: string; name: string; isDirectory: boolean; excluded: boolean };
-
+export type ExclusionTarget = { path: string; name: string; isDirectory: boolean; excluded: boolean;
+  /** The catalog knows it, so it may have a copy in the cloud to delete (ADR-0061). */
+  catalogued?: boolean };
 
 const itemClass = "flex min-h-11 cursor-pointer items-center rounded px-3 text-sm outline-none data-[disabled]:cursor-not-allowed data-[disabled]:text-muted data-[highlighted]:bg-green-soft";
 
 /** «Escludi dal vault» / «Includi di nuovo» on one row of the Vault browser. */
-export function ExclusionMenu({ target, t, vaultId, onExclude, onInclude }: {
+export function ExclusionMenu({ target, t, vaultId, onExclude, onInclude, onDeleteCloud }: {
   target: ExclusionTarget; t: Translate; vaultId: number; onExclude: () => void; onInclude: () => void;
+  /** «Elimina le copie nel cloud» of an excluded item; absent where deletions are off. */
+  onDeleteCloud?: () => void;
 }) {
   const globName = hasGlobCharacters(target.path);
   // A rule without "/" would match the name in every folder (#754).
@@ -39,6 +42,7 @@ export function ExclusionMenu({ target, t, vaultId, onExclude, onInclude }: {
         {target.excluded
           ? <DropdownMenu.Item className={itemClass} onSelect={onInclude}>{t("exclusions.include")}</DropdownMenu.Item>
           : <DropdownMenu.Item className={itemClass} disabled={blocked} onSelect={onExclude}>{t("exclusions.exclude")}</DropdownMenu.Item>}
+        {target.excluded && target.catalogued && onDeleteCloud && <DropdownMenu.Item className={itemClass} onSelect={onDeleteCloud} data-testid="exclusion-delete-cloud">{t("exclusions.delete_cloud")}</DropdownMenu.Item>}
         {blocked && <p className="px-3 pb-1 text-xs text-muted" data-testid="exclude-glob-hint">{t(globName ? "exclusions.exclude_glob_disabled" : "exclusions.exclude_root_file_disabled")}</p>}
         <DropdownMenu.Item className={itemClass} onSelect={() => navigate(vaultSettingsUrl(vaultId, EXCLUSIONS_SECTION))}>{t("exclusions.open_panel")}</DropdownMenu.Item>
       </DropdownMenu.Content>
@@ -46,24 +50,35 @@ export function ExclusionMenu({ target, t, vaultId, onExclude, onInclude }: {
   </DropdownMenu.Root>;
 }
 
-/** Confirms «Escludi dal vault»: nothing is deleted, later changes are not uploaded. */
-export function ExcludeDialog({ vaultId, target, t, onClose, onDone }: {
-  vaultId: number; target: ExclusionTarget; t: Translate; onClose: () => void; onDone: () => void;
+/**
+ * Confirms «Escludi dal vault»: nothing is deleted, later changes are not
+ * uploaded. «Elimina anche le copie nel cloud» only leads to the deletion
+ * dialog once the rule is saved (ADR-0061): it has its own confirmation.
+ */
+export function ExcludeDialog({ vaultId, target, t, deletionOffered = false, onClose, onDone }: {
+  vaultId: number; target: ExclusionTarget; t: Translate; deletionOffered?: boolean; onClose: () => void; onDone: (deleteCloud: boolean) => void;
 }) {
+  const [deleteCloud, setDeleteCloud] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const rule = ownRule(target.path, target.isDirectory);
   async function confirm() {
     if (busy) return;
     setBusy(true); setError("");
-    try { await vaultApi(vaultId).exclude(target.path, target.isDirectory); onDone(); }
+    try { await vaultApi(vaultId).exclude(target.path, target.isDirectory); onDone(deleteCloud); }
     catch (cause) { setError(errorMessage(cause, t)); setBusy(false); }
   }
   const body = target.isDirectory ? "exclusions.confirm_exclude_folder" : "exclusions.confirm_exclude_file";
   return <ConfirmDialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }} tone="default" keepOpenOnConfirm confirmDisabled={busy}
     title={t("exclusions.confirm_exclude_title", { name: target.name })}
-    description={t(body)}
+    description={t(deleteCloud ? `${body}_delete` : body)}
     confirmLabel={t("exclusions.exclude")} cancelLabel={t("ui.cancel")} onConfirm={() => void confirm()}>
+    {deletionOffered && target.catalogued && <label className="flex min-h-11 items-start gap-3 text-sm">
+      <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-[var(--green)]" checked={deleteCloud} disabled={busy}
+        onChange={(event) => setDeleteCloud(event.target.checked)} data-testid="exclude-delete-cloud" />
+      <span className="grid gap-0.5"><span className="font-semibold">{t("exclusions.also_delete_cloud")}</span>
+        <span className="text-muted">{t("exclusions.also_delete_cloud_help")}</span></span>
+    </label>}
     <MoreDetails label={t("ui.more_details")}>{t(`${body}.details`, { rule })}</MoreDetails>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
   </ConfirmDialog>;
