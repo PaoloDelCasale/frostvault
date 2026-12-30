@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ExternalLink } from "lucide-react";
 
 import { apiQueryKeys, fetchVersion, updateReleaseCheck } from "@/api";
 import { SavedIndicator } from "@/components/SavedIndicator";
@@ -37,8 +38,8 @@ export function VersionSection() {
       : !data ? <p role="status" className="text-sm text-muted">{t("ui.loading")}</p> : <>
         <div className="grid gap-1 text-sm">
           <p role="status" data-testid="version-status">{t(`version.${data.state}_text`, { version: data.version ?? "", available: available ?? "" })}</p>
-          {data.release_notes_url && <a className="flex min-h-11 w-fit items-center font-semibold" href={data.release_notes_url} target="_blank" rel="noopener noreferrer">
-            {t("version.notes", { version: available ?? data.version ?? "" })}</a>}
+          {data.release_notes_url && <a className="flex min-h-11 w-fit items-center gap-1.5 font-semibold text-green underline underline-offset-4" href={data.release_notes_url} target="_blank" rel="noopener noreferrer">
+            {t("version.notes", { version: available ?? data.version ?? "" })}<ExternalLink className="size-4" aria-hidden="true" /></a>}
         </div>
         {data.version && <div className="flex flex-wrap items-center gap-x-3">
           <label className="flex min-h-11 items-center gap-3 font-semibold">
