@@ -130,6 +130,8 @@ class CloudDeletionPreviewRequest(BaseModel):
 
     One exact file is all-or-nothing; any other selection covers only its
     eligible files (#723). ``duplicates_only`` keeps only Cloud Duplicates.
+    ``excluded_files`` covers instead the excluded files still on the server,
+    in named files and folders only (ADR-0061).
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -140,11 +142,14 @@ class CloudDeletionPreviewRequest(BaseModel):
     directories: list[str] | None = None
     listing: CloudDeletionListing | None = None
     duplicates_only: bool = False
+    excluded_files: bool = False
 
     @model_validator(mode="after")
     def validate_selection(self) -> "CloudDeletionPreviewRequest":
         if not (self.path or self.paths or self.directories or self.listing):
             raise ValueError("Select at least one file or folder")
+        if self.excluded_files and (self.listing or self.duplicates_only):
+            raise ValueError("Excluded files are selected by file or folder only")
         return self
 
 
@@ -432,6 +437,8 @@ class CloudDeletionSettings(ResponseModel):
 class CloudDeletionSkipped(ResponseModel):
     model_config = ConfigDict(extra="forbid")
     present_locally: int
+    not_on_server: int = Field(description="Only with excluded_files: the cloud may hold the only copy.")
+    not_excluded: int = Field(description="Only with excluded_files: the Vault still uploads the file.")
     pending_work: int
     pending_cleanup: int
     conflict: int
@@ -448,6 +455,7 @@ class CloudDeletionPreview(ResponseModel):
     fingerprint: str
     mode: Literal["exact", "selection"]
     duplicates_only: bool
+    excluded_files: bool = Field(description="The files are excluded from upload and still on the server (ADR-0061).")
     eligible_count: int
     eligible_bytes: int
     duplicate_count: int
@@ -1069,7 +1077,7 @@ def _cloud_deletion_selection(action: CloudDeletionPreviewRequest) -> dict[str, 
             q=action.listing.q, state=action.listing.state)
     return {"paths": paths, "is_directory": action.is_directory,
             "directories": list(action.directories or []), "listing": listing,
-            "duplicates_only": action.duplicates_only}
+            "duplicates_only": action.duplicates_only, "excluded_files": action.excluded_files}
 
 
 @router.get("/api/cloud-deletion", response_model=passthrough(CloudDeletionSettings))

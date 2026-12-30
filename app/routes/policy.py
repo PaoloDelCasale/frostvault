@@ -12,7 +12,7 @@ from ..config import settings
 from ..services.audit_events import audit_log
 from ..database import db
 from ..errors import Conflict, Invalid
-from ..services import watch_plan
+from ..services import cloud_deletion, watch_plan
 from ..services.excluded_folders import excluded_folders
 from ..services import vault_exclusions
 from ..services.directory_aggregates import request_vault_rebuild
@@ -26,7 +26,7 @@ from ..services.operation_policies import (
 )
 from ..services.cost_estimates import estimate_storage_month, list_prices
 from ..services.vault_paths import safe_relative_path
-from ..storage import request_full_scan
+from ..storage import now_iso, request_full_scan
 from .deps import (
     LOGICAL_PATH_ERROR_RESPONSES,
     _actor,
@@ -206,6 +206,8 @@ def _save_operation_policy(
             # Excluded is derived from these globs (#498); refresh the
             # durable directory rollups, never the catalog evidence.
             request_vault_rebuild(connection, vault["id"])
+            # A file included again keeps its cloud copy (ADR-0061).
+            cloud_deletion.revoke_included(connection, vault, at=now_iso())
         # The Vault may look inside folders it did not observe (ADR-0044).
         narrowed_folders = excluded_folders(before).narrowed_by(excluded_folders(stored))
         audit_log(
@@ -377,7 +379,8 @@ def exclude_vault_item(
     """«Exclude from the Vault»: add the item's own rule (#754).
 
     A folder gets ``path/**`` (an Excluded Folder), a file its exact path. Cloud
-    copies stay; the files become Excluded.
+    copies stay: a Protected file stays Protected, one waiting for upload
+    becomes Excluded.
     """
     path = _vault_item_path(action.path)
     rule = vault_exclusions.own_rule(path, is_directory=action.is_directory)

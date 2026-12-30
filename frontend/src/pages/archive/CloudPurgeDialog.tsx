@@ -15,7 +15,7 @@ import { formatBytes, pickDurationUnit } from "@/lib/format";
 type Translate = (key: string, params?: Record<string, string | number>) => string;
 
 /** Skip reasons of a folder selection (#723), in the server's order. */
-const SKIP_REASONS = ["present_locally", "pending_work", "pending_cleanup", "conflict", "not_verified", "no_exact_version"] as const;
+const SKIP_REASONS = ["present_locally", "not_on_server", "not_excluded", "pending_work", "pending_cleanup", "conflict", "not_verified", "no_exact_version"] as const;
 
 /**
  * One block, three rows (#725): what is deleted, what «Only Cloud Duplicates»
@@ -83,6 +83,8 @@ export type CloudPurgeDialogProps = {
   /** «Only Cloud Duplicates» (#723): shown when the caller can re-preview on change. */
   duplicatesOnly?: boolean;
   onDuplicatesOnlyChange?: (value: boolean) => void;
+  /** The files are excluded and stay on the server (ADR-0061): they lose their backup, not their content. */
+  excludedFiles?: boolean;
   /** A new preview is loading: confirmation waits for it. */
   previewing?: boolean;
   onConfirm: (payload: {
@@ -104,6 +106,7 @@ export function CloudPurgeDialog({
   error = "",
   duplicatesOnly = false,
   onDuplicatesOnlyChange,
+  excludedFiles = false,
   previewing = false,
   onConfirm,
 }: CloudPurgeDialogProps) {
@@ -139,7 +142,7 @@ export function CloudPurgeDialog({
       onOpenChange={onOpenChange}
       title={t("ui.cloud_purge_title")}
       closeLabel={t("ui.close")}
-      description={t("ui.cloud_purge_intro")}
+      description={t(excludedFiles ? "ui.cloud_purge_intro_excluded" : "ui.cloud_purge_intro")}
       className="w-[min(28rem,calc(100%-1.75rem))]"
     >
       <form className="grid gap-3" onSubmit={handleSubmit} data-testid="cloud-purge-form">
@@ -194,7 +197,7 @@ export function CloudPurgeDialog({
           />
         </FormField>
         <MoreDetails label={t("ui.more_details")} testId="cloud-purge-details">
-          <p data-testid="cloud-purge-local-note">{t("ui.cloud_purge_local_note")}</p>
+          <p data-testid="cloud-purge-local-note">{t(excludedFiles ? "ui.cloud_purge_local_note_excluded" : "ui.cloud_purge_local_note")}</p>
           {details.map((line) => <p key={line}>{line}</p>)}
           <FormField label={t("ui.cloud_purge_reason")} htmlFor={`${id}-reason`}>
             <FormInput

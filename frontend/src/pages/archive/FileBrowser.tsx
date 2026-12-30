@@ -42,8 +42,10 @@ function FolderStates({ item, t }: { item: ArchiveListItem; t: Translate }) {
 }
 
 /** The selection a cloud deletion covers (#723): items, or every result of the view. */
-type PurgeRequest = { body: Record<string, unknown>; label: string };
+/** ``excluded``: the copies of excluded files still on the server (ADR-0061), never narrowed to duplicates. */
+type PurgeRequest = { body: Record<string, unknown>; label: string; excluded?: boolean };
 type PurgeState = { request: PurgeRequest; settings: CloudDeletionSettings | null; preview: CloudDeletionPreview | null; previewing: boolean; busy: boolean; error: string };
+const purgeKind = (request: PurgeRequest, duplicatesOnly: boolean) => request.excluded ? { excluded_files: true } : { duplicates_only: duplicatesOnly };
 
 export function FileBrowser({ t, vaultId, vaultName, capabilities, problemCount = 0, onRefresh }: FileBrowserProps) {
   const [revision, setRevision] = useState(0);
@@ -115,7 +117,7 @@ export function FileBrowser({ t, vaultId, vaultName, capabilities, problemCount 
     const excluded = isDirectory
       ? ownRules.has(ownRule(item.path, true)) || excludedFolders.has(item.path) || Boolean(excludedBy)
       : item.state === "excluded" || Boolean(item.in_excluded_folder);
-    return { path: item.path, name: item.name, isDirectory, excluded };
+    return { path: item.path, name: item.name, isDirectory, excluded, catalogued: isDirectory || Boolean(item.cloud_exists) };
   }
   const catalogPaths = new Set(items.map((item) => item.path));
   /** Excluded Folders without a catalog row: shown in their place, never hidden. */
@@ -156,7 +158,7 @@ export function FileBrowser({ t, vaultId, vaultName, capabilities, problemCount 
     try {
       const [settings, preview] = await Promise.all([
         scope.cloudDeletionSettings(),
-        scope.previewCloudDeletion({ ...request.body, duplicates_only: onlyDuplicates }),
+        scope.previewCloudDeletion({ ...request.body, ...purgeKind(request, onlyDuplicates) }),
       ]);
       if (id === purgeRequestId.current) setPurge((current) => current && { ...current, settings, preview, previewing: false });
     } catch (cause) {
@@ -172,13 +174,20 @@ export function FileBrowser({ t, vaultId, vaultName, capabilities, problemCount 
         }, label: purgeScopeLabel(selected.map(({ item }) => item), t) };
     void previewPurge(request, duplicatesOnly);
   }
+  /** «Elimina le copie nel cloud» of one excluded file or folder: its files stay on the server (ADR-0061). */
+  function openExcludedPurge(target: ExclusionTarget) {
+    void previewPurge({
+      body: target.isDirectory ? { directories: [target.path] } : { paths: [target.path] },
+      label: target.isDirectory ? t("ui.cloud_purge_scope_folder", { path: target.path }) : target.path, excluded: true,
+    }, false);
+  }
   /** Schedules exactly what the preview listed; a changed selection shows a new preview (#723). */
   async function confirmPurge(payload: { reason: string; confirmation: string }) {
     if (!purge?.preview || purge.busy || purge.previewing) return;
     const { request, preview } = purge;
     setPurge({ ...purge, busy: true, error: "" });
     try {
-      await scope.cloudPurge({ ...request.body, duplicates_only: duplicatesOnly, fingerprint: preview.fingerprint, ...payload });
+      await scope.cloudPurge({ ...request.body, ...purgeKind(request, duplicatesOnly), fingerprint: preview.fingerprint, ...payload });
       setPurge(null); refresh();
     } catch (cause) {
       const message = errorMessage(cause, t);
@@ -226,7 +235,7 @@ export function FileBrowser({ t, vaultId, vaultName, capabilities, problemCount 
   const checkbox = (target: Target) => <input className="size-5 accent-[var(--green)]" type="checkbox" aria-label={`${t("essential.select")} ${target.vaultName} / ${target.item.path}`} checked={checked(target)} onChange={() => toggle(target)} />;
   const highlighted = (target: Target) => target.item.path === focusPath;
   const menu = (target: ExclusionTarget) => global ? null : <ExclusionMenu target={target} t={t} vaultId={vaultId}
-    onExclude={() => setExclusion({ action: "exclude", target })} onInclude={() => setExclusion({ action: "include", target })} />;
+    onExclude={() => setExclusion({ action: "exclude", target })} onInclude={() => setExclusion({ action: "include", target })} onDeleteCloud={cloudDeletion ? () => openExcludedPurge(target) : undefined} />;
   const folderTarget = (folder: ExcludedFolder): ExclusionTarget => ({ path: folder.path, name: folder.name, isDirectory: true, excluded: true });
   const entryTarget = (entry: DiskListingEntry): ExclusionTarget => ({ path: entry.path, name: entry.name, isDirectory: entry.type === "directory", excluded: true });
   const diskName = (name: string, path: string, isDirectory: boolean) => isDirectory
@@ -373,9 +382,9 @@ export function FileBrowser({ t, vaultId, vaultName, capabilities, problemCount 
     {effectiveDetails && <FileDetails key={`${effectiveDetails.vaultId}:${effectiveDetails.item.path}`} target={effectiveDetails} onClose={() => { setDetails(null); if (focusPath) update({ file: "" }); }} onRecover={() => { setRecover([effectiveDetails]); setDetails(null); if (focusPath) update({ file: "" }); }} onRefresh={refresh} t={t} />}
     {purge && <CloudPurgeDialog open onOpenChange={(open) => { if (!open && !purge.busy) { purgeRequestId.current += 1; setPurge(null); } }} path={purge.request.label} vaultName={vaultName}
       settings={purge.settings} preview={purge.preview} previewing={purge.previewing} busy={purge.busy} error={purge.error} t={t}
-      duplicatesOnly={duplicatesOnly} onDuplicatesOnlyChange={(value) => { setDuplicatesOnly(value); void previewPurge(purge.request, value); }}
+      excludedFiles={purge.request.excluded} duplicatesOnly={duplicatesOnly} onDuplicatesOnlyChange={purge.request.excluded ? undefined : (value) => { setDuplicatesOnly(value); void previewPurge(purge.request, value); }}
       onConfirm={(payload) => void confirmPurge(payload)} />}
-    {exclusion?.action === "exclude" && <ExcludeDialog vaultId={vaultId} target={exclusion.target} t={t} onClose={() => setExclusion(null)} onDone={() => { setExclusion(null); refresh(); }} />}
+    {exclusion?.action === "exclude" && <ExcludeDialog vaultId={vaultId} target={exclusion.target} t={t} deletionOffered={cloudDeletion} onClose={() => setExclusion(null)} onDone={(deleteCloud) => { setExclusion(null); refresh(); if (deleteCloud) openExcludedPurge(exclusion.target); }} />}
     {exclusion?.action === "include" && <IncludeDialog vaultId={vaultId} target={exclusion.target} t={t} onClose={() => setExclusion(null)} onDone={() => { setExclusion(null); refresh(); }} />}
     {recover && <RecoverSelection targets={recover} onClose={() => setRecover(null)} onDone={() => { setRecover(null); refresh(); }} t={t} />}
     <ConfirmDialog open={Boolean(release)} onOpenChange={(open) => { if (!open && !busy) setRelease(null); }} title={t("ui.confirm_free_space_title")} description={t("ui.confirm_free_space_description", { count: release?.length ?? 0 })} confirmLabel={busy ? t("ui.free_space_running") : t("essential.free_now")} cancelLabel={t("ui.cancel")} tone="danger" keepOpenOnConfirm onConfirm={() => void free()}>

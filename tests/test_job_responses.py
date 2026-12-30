@@ -67,7 +67,7 @@ VERSIONS_KEYS = {
 }
 PREVIEW_KEYS = {
     "object_count", "version_count", "delete_marker_count", "byte_count", "fingerprint", "mode",
-    "duplicates_only", "eligible_count", "eligible_bytes", "duplicate_count", "duplicate_bytes",
+    "duplicates_only", "excluded_files", "eligible_count", "eligible_bytes", "duplicate_count", "duplicate_bytes",
     "no_local_copy_count", "no_local_copy_bytes", "skipped", "skipped_count", "minimum_storage",
     "retention_lock", "released_count",
 }
@@ -159,7 +159,7 @@ class LocalWorkResponsesTests(CloudDeletionFixture):
         preview = self.answer("POST", "/api/vaults/2/cloud-deletion/preview", json={"path": "report.txt"})
         self.assertEqual(set(preview), PREVIEW_KEYS)
         self.assertEqual(set(preview["skipped"]), {
-            "present_locally", "pending_work", "pending_cleanup", "conflict", "not_verified",
+            "present_locally", "not_on_server", "not_excluded", "pending_work", "pending_cleanup", "conflict", "not_verified",
             "no_exact_version"})
         scheduled = self.answer("POST", "/api/vaults/2/cloud-purge", 202, json={
             "path": "report.txt", "confirmation": "Docs", "reason": "deliberate deletion"})

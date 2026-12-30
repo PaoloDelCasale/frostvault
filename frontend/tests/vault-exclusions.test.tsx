@@ -12,6 +12,13 @@ const library = { type: "directory", name: "library", path: "library", state_cou
 const photo = { type: "file", name: "a.jpg", path: "library/a.jpg", state: "protected", local_exists: true, local_size: 10 };
 const policy = { ...defaultPolicy, exclude_globs: ["upload/**", "**/cache/**"], fixed_exclude_globs: ["._*", ".DS_Store"] };
 
+const deletionPreview = {
+  object_count: 2, version_count: 2, delete_marker_count: 0, byte_count: 30, fingerprint: "c".repeat(64), mode: "selection",
+  duplicates_only: false, excluded_files: true, eligible_count: 2, eligible_bytes: 30, duplicate_count: 0, duplicate_bytes: 0,
+  no_local_copy_count: 0, no_local_copy_bytes: 0, released_count: 0, skipped_count: 1, minimum_storage: null, retention_lock: null,
+  skipped: { present_locally: 0, not_on_server: 1, not_excluded: 0, pending_work: 0, pending_cleanup: 0, conflict: 0, not_verified: 0, no_exact_version: 0 },
+};
+
 function setup(search: string, routes: { items?: unknown[]; disk?: unknown; preview?: unknown } = {}) {
   window.history.replaceState({}, "", `/${search}`);
   const calls: Call[] = [];
@@ -22,6 +29,9 @@ function setup(search: string, routes: { items?: unknown[]; disk?: unknown; prev
     if (url.startsWith("/api/vaults/3/operation-policy")) return jsonResponse(policy);
     if (url.startsWith("/api/vaults/3/exclusions/inclusion-preview")) return jsonResponse(routes.preview);
     if (url.startsWith("/api/vaults/3/exclusions/")) return jsonResponse(policy);
+    if (url === "/api/cloud-deletion") return jsonResponse({ purge_delay_seconds: 604800 });
+    if (url === "/api/vaults/3/cloud-deletion/preview") return jsonResponse(deletionPreview);
+    if (url === "/api/vaults/3/cloud-purge") return jsonResponse({ group_id: "g", job_ids: [1, 2], status: "pending_delay" }, 202);
     if (/^\/api\/vaults\/\d+\/stats$/.test(url)) return jsonResponse({ states: {}, protection_state: "protected", storage: {}, active_jobs: 0, runtime: {}, source_volume: {} });
     if (/^\/api\/vaults\/\d+\/jobs/.test(url)) return jsonResponse({ groups: [] });
     const items = routes.items ?? [];
@@ -32,6 +42,64 @@ function setup(search: string, routes: { items?: unknown[]; disk?: unknown; prev
 }
 afterEach(() => { resetApiClientForTests(); window.history.replaceState({}, "", "/"); });
 const table = () => screen.getByTestId("file-list-table");
+
+describe("deleting the cloud copies of excluded files (ADR-0061)", () => {
+  const openMenu = async (user: ReturnType<typeof userEvent.setup>) =>
+    user.click(await within(await screen.findByTestId("file-list-table")).findByRole("button", { name: /exclusions.actions/ }));
+  const posts = (calls: Call[]) => calls.filter((call) => call.method === "POST");
+
+  it("excludes the folder first, then asks to confirm what is deleted from the cloud", async () => {
+    const calls = setup("", { items: [library] });
+    const user = userEvent.setup();
+    await openMenu(user);
+    await user.click(await screen.findByRole("menuitem", { name: "exclusions.exclude" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByTestId("exclude-delete-cloud")).not.toBeChecked();
+    await user.click(within(dialog).getByTestId("exclude-delete-cloud"));
+    expect(dialog).toHaveTextContent("exclusions.confirm_exclude_folder_delete");
+    await user.click(within(dialog).getByRole("button", { name: "exclusions.exclude" }));
+
+    expect(await screen.findByTestId("cloud-purge-preview")).toHaveTextContent("30 B");
+    expect(screen.getByText("ui.cloud_purge_intro_excluded")).toBeInTheDocument();
+    expect(screen.getByTestId("cloud-purge-skipped")).toHaveTextContent("ui.cloud_purge_skip.not_on_server");
+    expect(screen.queryByTestId("cloud-purge-duplicates-only")).not.toBeInTheDocument();
+    expect(posts(calls).map((call) => call.url)).toEqual(["/api/vaults/3/exclusions/exclude", "/api/vaults/3/cloud-deletion/preview"]);
+
+    await user.type(screen.getByTestId("cloud-purge-confirmation"), "Immich");
+    await user.click(screen.getByTestId("cloud-purge-submit"));
+    await waitFor(() => expect(posts(calls).at(-1)).toMatchObject({ url: "/api/vaults/3/cloud-purge", body: {
+      directories: ["library"], excluded_files: true, fingerprint: "c".repeat(64), confirmation: "Immich" } }));
+    expect(posts(calls).at(-1)!.body).not.toHaveProperty("duplicates_only");
+  });
+
+  it("deletes nothing when the box is left unchecked", async () => {
+    const calls = setup("", { items: [library] });
+    const user = userEvent.setup();
+    await openMenu(user);
+    await user.click(await screen.findByRole("menuitem", { name: "exclusions.exclude" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "exclusions.exclude" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(posts(calls).map((call) => call.url)).toEqual(["/api/vaults/3/exclusions/exclude"]);
+    expect(screen.queryByTestId("cloud-purge-form")).not.toBeInTheDocument();
+  });
+
+  it("offers it on a file already excluded, only when it has a cloud copy", async () => {
+    const calls = setup("?directory=upload", { items: [{ ...photo, path: "upload/a.jpg", in_excluded_folder: true, cloud_exists: true }] });
+    const user = userEvent.setup();
+    await openMenu(user);
+    await user.click(await screen.findByTestId("exclusion-delete-cloud"));
+    await screen.findByTestId("cloud-purge-preview");
+    expect(posts(calls).at(-1)?.body).toEqual({ paths: ["upload/a.jpg"], excluded_files: true });
+  });
+
+  it("does not offer it on an excluded file without a cloud copy", async () => {
+    setup("?directory=upload", { items: [{ ...photo, path: "upload/a.jpg", state: "excluded", cloud_exists: false }] });
+    const user = userEvent.setup();
+    await openMenu(user);
+    expect(await screen.findByRole("menuitem", { name: "exclusions.include" })).toBeInTheDocument();
+    expect(screen.queryByTestId("exclusion-delete-cloud")).not.toBeInTheDocument();
+  });
+});
 
 describe("exclusions in the Vault browser (#754)", () => {
   it("shows an Excluded Folder without catalog rows in its place, with its rule", async () => {

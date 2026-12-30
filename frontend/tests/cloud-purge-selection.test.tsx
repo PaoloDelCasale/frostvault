@@ -14,10 +14,10 @@ import { renderWithQueryClient } from "./support/queryClient";
 const t = (key: string, params?: Record<string, string | number>) => params ? `${key} ${JSON.stringify(params)}` : key;
 const preview = (overrides: Partial<CloudDeletionPreview> = {}): CloudDeletionPreview => ({
   object_count: 2149, version_count: 2149, delete_marker_count: 0, byte_count: 6_270_000_000,
-  fingerprint: "a".repeat(64), mode: "selection", duplicates_only: true,
+  fingerprint: "a".repeat(64), mode: "selection", duplicates_only: true, excluded_files: false,
   eligible_count: 2163, eligible_bytes: 6_600_000_000, duplicate_count: 2149, duplicate_bytes: 6_270_000_000,
   no_local_copy_count: 14, no_local_copy_bytes: 330_000_000, released_count: 0,
-  skipped: { present_locally: 137496, pending_work: 0, pending_cleanup: 0, conflict: 0, not_verified: 0, no_exact_version: 0 },
+  skipped: { present_locally: 137496, not_on_server: 0, not_excluded: 0, pending_work: 0, pending_cleanup: 0, conflict: 0, not_verified: 0, no_exact_version: 0 },
   skipped_count: 137496, minimum_storage: null, retention_lock: null, ...overrides,
 });
 
@@ -140,7 +140,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 const catalog = (locale: string): Record<string, string> => JSON.parse(readFileSync(path.join(root, `app/locales/${locale}.json`), "utf8"));
 
 describe("«Delete from cloud?» summary in Italian and English (#725)", () => {
-  const skippedAll = { present_locally: 1860, pending_work: 1, pending_cleanup: 2, conflict: 1, not_verified: 3, no_exact_version: 1 };
+  const skippedAll = { present_locally: 1860, not_on_server: 0, not_excluded: 0, pending_work: 1, pending_cleanup: 2, conflict: 1, not_verified: 3, no_exact_version: 1 };
   const cases = [
     { locale: "it", expected: ["Selezione: cartella upload/", "Da eliminare", "23 doppioni", "Esclusi", "14 solo nel cloud", "Saltati", "1860 presenti sul server".replace("1860", new Intl.NumberFormat("it").format(1860))] },
     { locale: "en", expected: ["Selection: folder upload/", "To delete", "23 Cloud Duplicates", "Excluded", "14 only in the cloud", "Skipped", "1,860 present on the server"] },
@@ -160,7 +160,7 @@ describe("«Delete from cloud?» summary in Italian and English (#725)", () => {
       unmount();
       // «Only Cloud Duplicates» off: every eligible file, split into duplicates and only-in-cloud.
       render(<CloudPurgeDialog open onOpenChange={() => undefined} path={scope} vaultName="Immich" settings={null}
-        preview={preview({ duplicates_only: false, object_count: 1, duplicate_count: 1, eligible_count: 2, no_local_copy_count: 1, skipped: { present_locally: 0, pending_work: 0, pending_cleanup: 0, conflict: 0, not_verified: 0, no_exact_version: 0 } })}
+        preview={preview({ duplicates_only: false, object_count: 1, duplicate_count: 1, eligible_count: 2, no_local_copy_count: 1, skipped: { present_locally: 0, not_on_server: 0, not_excluded: 0, pending_work: 0, pending_cleanup: 0, conflict: 0, not_verified: 0, no_exact_version: 0 } })}
         t={tr} duplicatesOnly={false} onDuplicatesOnlyChange={() => undefined} onConfirm={() => undefined} />);
       expect(document.body.textContent).not.toMatch(/ui\./);
       expect(screen.getByTestId("cloud-purge-split")).toBeInTheDocument();

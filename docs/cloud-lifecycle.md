@@ -63,6 +63,12 @@ Storage plans, minimum storage durations, Retention Lock, cloud deletion, Mirror
   VersionId is captured once, never expanded to new content during execution.
   Local reappearance, changed cloud content or an untrusted/unavailable source
   cancels the request instead of deleting the only cloud copy by mistake.
+- **Delete the copies in the cloud** of an excluded file or folder is the one
+  deletion of files still on the server, for something uploaded by mistake: the
+  files stay there, without a backup. Same confirmation and seven-day cancellable
+  delay. Cloud-only files are skipped. At execution a file no longer on the
+  server keeps its cloud copy; including it again withdraws the request. See
+  [ADR-0061](adr/0061-excluded-files-can-leave-the-cloud.md).
 - **Mirror Cleanup** (#771, «Elimina dal cloud i file spariti dal server», off by
   default): once a day it schedules one ordinary seven-day cancellable deletion
   of the Cloud-only files whose Local Copy was last seen at least N days ago

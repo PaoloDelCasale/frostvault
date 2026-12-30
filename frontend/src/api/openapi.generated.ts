@@ -1594,7 +1594,8 @@ export interface paths {
          * @description «Exclude from the Vault»: add the item's own rule (#754).
          *
          *     A folder gets ``path/**`` (an Excluded Folder), a file its exact path. Cloud
-         *     copies stay; the files become Excluded.
+         *     copies stay: a Protected file stays Protected, one waiting for upload
+         *     becomes Excluded.
          */
         post: operations["exclude_vault_item_api_vaults__vault_id__exclusions_exclude_post"];
         delete?: never;
@@ -2248,6 +2249,11 @@ export interface components {
             mode: "exact" | "selection";
             /** Duplicates Only */
             duplicates_only: boolean;
+            /**
+             * Excluded Files
+             * @description The files are excluded from upload and still on the server (ADR-0061).
+             */
+            excluded_files: boolean;
             /** Eligible Count */
             eligible_count: number;
             /** Eligible Bytes */
@@ -2278,6 +2284,8 @@ export interface components {
          *
          *     One exact file is all-or-nothing; any other selection covers only its
          *     eligible files (#723). ``duplicates_only`` keeps only Cloud Duplicates.
+         *     ``excluded_files`` covers instead the excluded files still on the server,
+         *     in named files and folders only (ADR-0061).
          */
         CloudDeletionPreviewRequest: {
             /** Path */
@@ -2297,6 +2305,11 @@ export interface components {
              * @default false
              */
             duplicates_only?: boolean;
+            /**
+             * Excluded Files
+             * @default false
+             */
+            excluded_files?: boolean;
         };
         /** CloudDeletionSettings */
         CloudDeletionSettings: {
@@ -2310,6 +2323,16 @@ export interface components {
         CloudDeletionSkipped: {
             /** Present Locally */
             present_locally: number;
+            /**
+             * Not On Server
+             * @description Only with excluded_files: the cloud may hold the only copy.
+             */
+            not_on_server: number;
+            /**
+             * Not Excluded
+             * @description Only with excluded_files: the Vault still uploads the file.
+             */
+            not_excluded: number;
             /** Pending Work */
             pending_work: number;
             /** Pending Cleanup */
@@ -2357,6 +2380,11 @@ export interface components {
              * @default false
              */
             duplicates_only?: boolean;
+            /**
+             * Excluded Files
+             * @default false
+             */
+            excluded_files?: boolean;
             /** Confirmation */
             confirmation: string;
             /** Reason */
