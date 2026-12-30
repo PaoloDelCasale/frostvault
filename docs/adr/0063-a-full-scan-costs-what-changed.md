@@ -42,6 +42,10 @@ file and one per version, and did one step after the other.
     observation, for its presence and its class separately;
   - it serves one scan. Older than fifteen minutes, of another bucket, or
     failed, it is read again and the scan reports what is wrong as before.
+  - every Vault wants its listing at a start, while S3 is probed once for the
+    whole installation: a listing that finds the probe running waits for its
+    answer, two minutes at most, instead of failing (#933). A refusal still
+    fails at once.
 
 ## Considered and rejected
 

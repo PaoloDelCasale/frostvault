@@ -53,6 +53,14 @@ added to the plan at once, so the watcher registers around it before any scan.
 An Excluded Folder removed from disk stays in the plan while its rule holds, so
 its disappearance is not mistaken for a coverage gain worth a scan.
 
+_Amended by #933:_ a watcher that starts looks for the Excluded Folders on disk
+before its first registration, so it never watches them and drops them after the
+scan. For an anchored rule that lists only the levels above its folder; for a
+`**/dir/**` rule it lists every folder outside the excluded ones, four at a
+time. The policy is read again afterwards: a rule removed meanwhile leaves
+nothing in the plan. If the search fails, the watcher registers everything and
+the scan corrects it, as before.
+
 **Removing or narrowing a rule.** When a policy save drops a folder rule, the
 folders it pruned leave the watch plan at once. If a live watcher had registered
 around one of them, its new registration expands coverage and the watcher pairs

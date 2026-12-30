@@ -64,8 +64,12 @@ class WatcherHost(Protocol):
     def observe(self, *paths: Path, **options: Any) -> AsyncIterator[set[tuple[Change, str]]]:
         """A native observer of ``paths``, with ``watchfiles.awatch``'s options and yields."""
 
+    def plan_exclusions(self, vault_id: int, root: Path) -> None:
+        """Put the Excluded Folders now under ``root`` in the watch plan (#933)."""
+
     def known_folders(self, vault_id: int) -> list[str]:
-        """The Vault-relative folders of the catalog (one catalog read)."""
+        """The Vault-relative folders of the catalog outside the Excluded Folders
+        (one catalog read)."""
 
     def spare_observers(self, wanted: int) -> int:
         """How many of ``wanted`` more native observers the system allows now."""
@@ -261,6 +265,19 @@ def split_plan(
         return None
 
 
+def plan_exclusions(host: WatcherHost, vault_id: int, root: Path) -> None:
+    """Know the Excluded Folders before the first registration (#933).
+
+    Only a shorter way to the same coverage: if it fails, the watcher registers
+    them too, and around them once its scan has met them.
+    """
+    try:
+        host.plan_exclusions(vault_id, root)
+    except Exception as exc:
+        _logger.warning(
+            "Vault %s: its Excluded Folders are not known before the scan: %s", vault_id, exc)
+
+
 async def watch_vault(host: WatcherHost, vault: dict[str, Any]) -> None:
     """Watch one Vault until cancelled, restarting its observer when it stops."""
     try:
@@ -277,8 +294,10 @@ async def _run(host: WatcherHost, vault: dict[str, Any]) -> None:
     pending_reconcile: set[tuple[Change, str]] = set()
     vault_id = int(vault["id"])
     loop = asyncio.get_running_loop()
-    # A new watcher task starts from what a scan finds, not from a past root.
+    # A new watcher task starts from what is there now, not from a past root:
+    # the Excluded Folders on disk, then what its scan finds.
     watch_plan.forget(vault_id)
+    exclusions_planned = False
     # Every watcher run is paired with a scan once it is registered and healthy
     # (issues #496, #497): what happened before the watcher existed, or while it
     # was down, is invisible to it. None means no full scan is due.
@@ -432,6 +451,9 @@ async def _run(host: WatcherHost, vault: dict[str, Any]) -> None:
 
             if scan_task is None and next_scan_at is not None and loop.time() >= next_scan_at:
                 await asyncio.to_thread(host.prepare_reconcile, vault)
+            if not exclusions_planned:
+                await asyncio.to_thread(plan_exclusions, host, vault_id, root)
+                exclusions_planned = True
             watcher = await new_observer()
             successor = None
             rearm_required = False

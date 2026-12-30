@@ -13,11 +13,12 @@ import unittest
 from concurrent.futures import Future
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from app import storage
 from app.services import cloud_listing
 from app.services.archive_versions import ArchiveVersions
+from app.services.cloud_preflight_gate import CloudPreflightBlocked, CloudPreflightBusy
 from app.services.local_copies import LocalCopies
 from app.services.shutdown import WorkerStopping
 from tests import catalog_probe
@@ -198,6 +199,38 @@ class PreparationTests(PreparedListingCase):
         self.assertEqual(self.reads, 1)
         self.assertEqual(self.row(kept)["availability"], "available")
         self.assertGreater(self.row(kept)["checked"], datetime.now(timezone.utc) - timedelta(minutes=1))
+
+    def read_ahead(self, *answers) -> cloud_listing.CloudListing:
+        """What the preparation thread does, S3 answering its probe with ``answers``."""
+        client = SimpleNamespace(get_paginator=lambda _name: SimpleNamespace(
+            paginate=lambda **_kwargs: iter([{"Versions": [{"Key": "kept.txt", "VersionId": "v"}]}])))
+        with (patch("app.storage.validate_cloud_vault", side_effect=list(answers)) as self.probe,
+              patch("app.storage.s3_client", return_value=client),
+              patch.object(storage, "_PREPARED_PROBE_POLL_SECONDS", 0.001)):
+            return storage._read_prepared_listing(VAULT)
+
+    def test_it_waits_for_the_s3_check_another_vault_started(self) -> None:
+        # Every Vault prepares its listing at a start, and one of them probes (#933).
+        busy = CloudPreflightBusy("S3 readiness check in progress; Jobs remain queued")
+        self.assertEqual(len(self.read_ahead(busy, busy, None).versions), 1)
+        self.assertEqual(self.probe.call_count, 3)
+
+    def test_it_waits_only_so_long(self) -> None:
+        busy = CloudPreflightBusy("S3 readiness check in progress; Jobs remain queued")
+        with patch.object(storage, "_PREPARED_PROBE_WAIT_SECONDS", 0), self.assertRaises(CloudPreflightBusy):
+            self.read_ahead(busy, busy)
+        self.assertEqual(self.probe.call_count, 1)
+
+    def test_a_refusal_of_s3_is_left_to_the_scan_at_once(self) -> None:
+        with self.assertRaises(CloudPreflightBlocked):
+            self.read_ahead(CloudPreflightBlocked("S3 access was refused"), None)
+        self.assertEqual(self.probe.call_count, 1)
+
+    def test_a_shutdown_ends_the_wait(self) -> None:
+        busy = CloudPreflightBusy("S3 readiness check in progress; Jobs remain queued")
+        stop = Mock(side_effect=[None, WorkerStopping("Process shutdown requested")])
+        with patch.object(storage.shutdown_state, "checkpoint", stop), self.assertRaises(WorkerStopping):
+            self.read_ahead(busy, busy)
 
     def test_the_wait_for_a_listing_still_running_is_part_of_the_scan(self) -> None:
         kept = self.version("kept.txt")

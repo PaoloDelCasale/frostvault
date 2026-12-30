@@ -14,14 +14,17 @@ import unittest
 from contextlib import ExitStack
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from app import storage
-from app.services import watch_plan
-from app.services.excluded_folders import ExcludedFolders, excluded_folders
+from app.services import directory_aggregates, scan_progress, watch_plan
+from app.services.excluded_folders import ExcludedFolders, excluded_folders, on_disk
 from app.services.fs_preflight import PinnedTree
-from app.services.operation_policies import OperationPolicy, path_is_included
+from app.services.local_copies import LocalCopies
+from app.services.operation_policies import OperationPolicy, path_is_included, set_policy
 from app.services.path_rules import folder_rule, path_matches, sql_path_regex
+from app.services.shutdown import WorkerStopping
+from tests.fixtures import FrostVaultTestCase, seed_vault
 from tests.test_watcher_real_filesystem import VAULT_ID, Harness
 
 
@@ -195,6 +198,94 @@ class ScanTreePruneTests(unittest.TestCase):
         self.assertEqual(watch_plan.unobserved(7).excluded, {"backups", "gone"})
 
 
+class OnDiskTests(unittest.TestCase):
+    """The Excluded Folders found before the first registration (#933)."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name).resolve()
+        for name in ("thumbs/aa/bb", "photos/2025/@eaDir/x/@eaDir", "photos/2026", "cache-1/x", "cache-2",
+                     "upload/tmp/deep", "photos/upload/tmp"):
+            (self.root / name).mkdir(parents=True)
+        self.listed: list[str] = []
+        scandir = watch_plan.os.scandir
+
+        def recorded(path):
+            if isinstance(path, Path):
+                self.listed.append(path.relative_to(self.root).as_posix())
+            return scandir(path)
+
+        patcher = patch("app.services.excluded_folders.os.scandir", side_effect=recorded)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_an_anchored_rule_lists_only_the_levels_above_it(self):
+        self.assertEqual(on_disk(self.root, rules("thumbs/**", "cache-*/**")), {"thumbs", "cache-1", "cache-2"})
+        self.assertEqual(self.listed, ["."])
+        self.listed.clear()
+        self.assertEqual(on_disk(self.root, rules("upload/tmp/**")), {"upload/tmp"})
+        self.assertEqual(self.listed, [".", "upload"])
+
+    def test_a_floating_rule_finds_the_topmost_folders_and_never_looks_inside(self):
+        self.assertEqual(on_disk(self.root, rules("**/@eaDir/**", "thumbs/**")), {"thumbs", "photos/2025/@eaDir"})
+        self.assertFalse([path for path in self.listed if path.startswith(("thumbs", "photos/2025/@eaDir"))])
+
+    def test_no_folder_rule_reads_nothing(self):
+        self.assertEqual(on_disk(self.root, rules("*.tmp", "**/x/*.jpg")), set())
+        self.assertEqual(self.listed, [])
+
+    def test_links_backslashes_and_vanished_folders_are_left_to_the_scan(self):
+        (self.root / "link").symlink_to(self.root / "thumbs")
+        (self.root / "a\\b" / "@eaDir").mkdir(parents=True)
+        self.assertEqual(on_disk(self.root, rules("link/**")), set())
+        self.assertEqual(on_disk(self.root, rules("**/@eaDir/**")), {"photos/2025/@eaDir"})
+        self.assertEqual(on_disk(self.root / "gone", rules("**/@eaDir/**")), set())
+
+    def test_it_finds_what_a_pruned_walk_finds(self):
+        folders = rules("**/tmp/**", "thumbs/**", "cache-?/**")
+        pruned: set[str] = set()
+        with PinnedTree(self.root) as tree:
+            for _entry in tree.entries(on_error=None, prune=folders.covers_directory,
+                                       on_pruned=lambda entry: pruned.add(entry.relative_to(self.root).as_posix())):
+                pass
+        self.assertEqual(on_disk(self.root, folders), pruned)
+        self.assertEqual(pruned, {"thumbs", "cache-1", "cache-2", "upload/tmp", "photos/upload/tmp"})
+
+    def test_a_shutdown_stops_it(self):
+        with self.assertRaises(WorkerStopping):
+            on_disk(self.root, rules("**/@eaDir/**"), checkpoint=Mock(side_effect=WorkerStopping("stop")))
+        self.assertEqual(self.listed, [])
+
+    def test_a_rule_removed_meanwhile_leaves_nothing_in_the_plan(self):
+        self.addCleanup(watch_plan.forget, 6882)
+        with patch("app.storage.db"), patch("app.storage.excluded_folder_rules.load",
+                                            side_effect=[rules("thumbs/**", "cache-1/**"), rules("cache-1/**")]):
+            storage._plan_exclusions(6882, self.root)
+        self.assertEqual(watch_plan.unobserved(6882).directories, {"cache-1"})
+
+
+class CataloguedFoldersTests(FrostVaultTestCase):
+    """Folders catalogued before their rule are not counted as folders to watch (#933)."""
+
+    def test_only_folders_outside_the_excluded_ones(self):
+        with self.database.connect() as connection:
+            vault_id = 2
+            seed_vault(connection, id=vault_id)
+            for path in ("photos/2025/a.jpg", "thumbs/aa/b.webp", "photos/@eaDir/x/c.jpg", "thumbs-old/d.jpg"):
+                LocalCopies(connection).observe_local_copy(
+                    vault_id=vault_id, path=path, file_type="regular", size=1, mtime_ns=1,
+                    observed_at="2026-12-30T10:00:00+00:00")
+            directory_aggregates.rebuild_vault_directory_aggregates(connection, vault_id)
+            set_policy(connection, vault_id, OperationPolicy(exclude_globs=("thumbs/**", "**/@eaDir/**")))
+        self.assertEqual(sorted(storage.watcher_host.known_folders(vault_id)),
+                         ["photos", "photos/2025", "thumbs-old"])
+        self.addCleanup(scan_progress.abandon_registration, vault_id)
+        storage._begin_registration_progress({"id": vault_id, "source_root": "/nowhere"})
+        # The three folders and the root.
+        self.assertEqual(scan_progress.snapshot(vault_id)["total"], 4)
+
+
 class WatchPlanExcludedTests(unittest.TestCase):
     vault_id = 6881
 
@@ -277,6 +368,62 @@ class WatcherExcludedFolderTests(Harness):
             await self.settle(lambda: {"photos/a.jpg", "top.txt"} <= observed)
             await asyncio.sleep(0.3)
             self.assertFalse([path for path in observed if path.startswith("backups/")])
+        finally:
+            await self.stop(task)
+
+    async def test_a_start_registers_once_and_never_inside_an_excluded_folder(self):
+        # #933: the first registration already knows what the scan will prune.
+        root = self.make_root()
+        (root / "thumbs" / "aa").mkdir(parents=True)
+        (root / "photos" / "cache" / "x").mkdir(parents=True)
+        (root / "photos" / "2026").mkdir()
+        folders = rules("thumbs/**", "**/cache/**")
+        self.catalog_observations()
+        self.stack.enter_context(patch("app.storage.excluded_folder_rules.load", return_value=folders))
+        scan = self.excluded_scan(root, folders)
+        task = self.start(root)
+        try:
+            await self.settle(lambda: scan.call_count >= 1)
+            await asyncio.sleep(0.5)
+            recursive = [path for paths in self.ready_recursive_registrations for path in paths]
+            self.assertEqual(recursive, [str(root / "photos/2026")])
+            self.assertEqual({path for paths in self.ready_registrations for path in paths},
+                             {str(root), str(root / "photos"), str(root / "photos/2026")})
+            self.assertEqual(scan.call_count, 1)
+        finally:
+            await self.stop(task)
+
+    async def test_a_rule_removed_during_the_registration_is_watched_and_scanned(self):
+        root = self.make_root()
+        (root / "thumbs").mkdir()
+        (root / "photos").mkdir()
+        observed = self.catalog_observations()
+        current = {"rules": rules("thumbs/**")}
+        self.stack.enter_context(patch(
+            "app.storage.excluded_folder_rules.load", side_effect=lambda *_args: current["rules"]))
+        plan = watch_plan.registration_plan
+        released: list[frozenset[str]] = []
+
+        def removed_after_the_plan(vault_id):
+            planned = plan(vault_id)
+            if not released:
+                current["rules"] = rules()
+                released.append(watch_plan.release_excluded(vault_id, rules().covers_directory))
+            return planned
+
+        self.stack.enter_context(patch.object(
+            watch_plan, "registration_plan", side_effect=removed_after_the_plan))
+        scan = self.stack.enter_context(patch("app.storage.scan_vault", side_effect=lambda _vault: (
+            watch_plan.record_full_scan(VAULT_ID, watch_plan.UnobservedPaths()), {"local": 1, "cloud": 1})[1]))
+        task = self.start(root)
+        try:
+            await self.settle(lambda: watch_plan.registered_directories(VAULT_ID) == set() and any(
+                str(root) in paths for paths in self.ready_recursive_registrations))
+            # Nothing was registered around it yet: the policy change scans by itself (ADR-0044).
+            self.assertEqual(released, [frozenset()])
+            await self.settle(lambda: scan.call_count >= 1)
+            (root / "thumbs" / "now.webp").write_text("x")
+            await self.settle(lambda: "thumbs/now.webp" in observed)
         finally:
             await self.stop(task)
 

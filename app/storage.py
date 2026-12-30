@@ -1215,8 +1215,10 @@ def _begin_registration_progress(vault: dict[str, Any]) -> None:
         with db() as connection:
             expected = scan_progress.previous_durations(
                 connection, vault_id, after_registration=True)
+            watched, params = excluded_folder_rules.load(connection, vault_id).watched_folder_sql()
             folders = int(connection.execute(
-                "SELECT count(*) AS n FROM directory_aggregates WHERE vault_id=%s", (vault_id,),
+                "SELECT count(*) AS n FROM directory_aggregates"
+                f" WHERE vault_id=%s AND {watched}", (vault_id, *params),
             ).fetchone()["n"])
     except Exception:
         # Only the bar needs them: without a total it has no percentage.
@@ -1227,6 +1229,21 @@ def _begin_registration_progress(vault: dict[str, Any]) -> None:
         vault_id, expected, folders=folders + 1 if folders else 0,
         count=lambda: registered_folders(root),
     )
+
+
+def _plan_exclusions(vault_id: int, root: Path) -> None:
+    """The Excluded Folders on disk join the watch plan, as a pruned walk puts them."""
+    with db() as connection:
+        folders = excluded_folder_rules.load(connection, vault_id)
+    if not folders:
+        return
+    watch_plan.note_excluded_directories(vault_id, excluded_folder_rules.on_disk(
+        root, folders, checkpoint=shutdown_state.checkpoint))
+    # A rule removed while the disk was read found nothing in the plan to release.
+    with db() as connection:
+        current = excluded_folder_rules.load(connection, vault_id)
+    if folders.narrowed_by(current):
+        watch_plan.release_excluded(vault_id, current.covers_directory)
 
 
 def _begin_scan_progress(vault_id: int, *, reconnect: bool) -> None:
@@ -1299,8 +1316,24 @@ def _prepare_cloud_listing(vault: dict[str, Any]) -> None:
         pass
 
 
+# A start probes S3 once for the whole installation, while every Vault wants its
+# listing: the others wait for that answer, this long at most (#933).
+_PREPARED_PROBE_WAIT_SECONDS = 120.0
+_PREPARED_PROBE_POLL_SECONDS = 1.0
+
+
 def _read_prepared_listing(vault: dict[str, Any]) -> cloud_listing.CloudListing:
-    validate_cloud_vault(vault)
+    deadline = time.monotonic() + _PREPARED_PROBE_WAIT_SECONDS
+    while True:
+        shutdown_state.checkpoint()
+        try:
+            validate_cloud_vault(vault)
+            break
+        except cloud_preflight_gate.CloudPreflightBusy:
+            # Somebody else is asking S3: no answer yet, not a refusal.
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(_PREPARED_PROBE_POLL_SECONDS)
     return cloud_listing.read(
         s3_client(), vault, checkpoint=shutdown_state.checkpoint,
         on_page=partial(scan_progress.note_listed, int(vault["id"])))
@@ -6851,11 +6884,15 @@ class _WatcherHost:
     def observe(self, *paths: Path, **options: Any) -> Any:
         return awatch(*paths, **options)
 
+    def plan_exclusions(self, vault_id: int, root: Path) -> None:
+        _plan_exclusions(vault_id, root)
+
     def known_folders(self, vault_id: int) -> list[str]:
         with db() as connection:
+            watched, params = excluded_folder_rules.load(connection, vault_id).watched_folder_sql()
             rows = connection.execute(
-                "SELECT path FROM directory_aggregates WHERE vault_id=%s AND path<>''",
-                (vault_id,),
+                "SELECT path FROM directory_aggregates"
+                f" WHERE vault_id=%s AND path<>'' AND {watched}", (vault_id, *params),
             ).fetchall()
         return [row["path"] for row in rows]
 
