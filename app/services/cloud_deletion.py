@@ -1,4 +1,6 @@
-"""Delayed Cloud Deletion: one fixed, cancellable seven-day workflow (#428, #594).
+"""Delayed Cloud Deletion: one fixed, cancellable workflow (#428, #594).
+
+The delay is seven days, or 24 hours for excluded files still on the server.
 
 The Owner's consent is a Job group (``job_groups`` + ``cloud_purge_requests``)
 with one ``cloud-purge`` Job per Cloud-only file, pinned to the file's exact
@@ -81,6 +83,8 @@ from .protection_states import (CURRENT_JOIN_SQL, PROTECTED_SQL, STATES, VISIBLE
                                 masked_state_sql, observation_is_unconfirmed, path_excluded_sql)
 
 DELETION_DELAY_SECONDS = 7 * 24 * 60 * 60
+# The files stay on the server and can be uploaded again (ADR-0061).
+EXCLUDED_FILES_DELAY_SECONDS = 24 * 60 * 60
 REASON_MAX_LENGTH = 500
 
 
@@ -788,12 +792,17 @@ def schedule_cloud_purge(connection: Any, *, vault_id: int, paths: list[str],
                            requested_at=requested_at, reason=reason, origin=origin)
 
 
+def _delay(excluded_files: bool) -> timedelta:
+    """How long the Owner can cancel before a deletion starts."""
+    return timedelta(seconds=EXCLUDED_FILES_DELAY_SECONDS if excluded_files else DELETION_DELAY_SECONDS)
+
+
 def _record_consent(connection: Any, *, vault_id: int, files: list[dict[str, Any]],
                     preview: DeletionPreview, group_path: str, actor: str, requested: datetime,
                     requested_at: str, reason: str | None, origin: str,
                     mirror: bool = False) -> ScheduledDeletion:
     """One group, its request and one pending Job per file, then the audit record."""
-    pending_until = (requested + timedelta(seconds=DELETION_DELAY_SECONDS)).isoformat()
+    pending_until = (requested + _delay(preview.excluded_files)).isoformat()
     group_id = str(uuid.uuid4())
     connection.execute(
         "INSERT INTO job_groups(id, vault_id, path, created_at) VALUES (%s, %s, %s, %s)",
@@ -1090,13 +1099,13 @@ def validate_execution(connection: Any, *, vault_id: int, group_id: str, at: str
         elif vault["lifecycle"] != "active":
             raise CloudDeletionError("api.cloud_deletion.authority_inactive")
         moment = _aware(at)
+        excluded = bool(request["excluded_files"])
         for row in active:
-            earliest = _aware(row["requested_at"]) + timedelta(seconds=DELETION_DELAY_SECONDS)
+            earliest = _aware(row["requested_at"]) + _delay(excluded)
             if row["run_after"] is None or moment < earliest or moment < _aware(row["run_after"]):
                 raise CloudDeletionError("api.cloud_deletion.delay_not_elapsed")
         files = {str(f["file_id"]): f for f in _files_by_id(
             connection, [str(r["file_id"]) for r in active])}
-        excluded = bool(request["excluded_files"])
         if request.get("automatic") or excluded:
             invalid = _invalid_members(connection, vault, active, files, group_id,
                                        mirror=bool(request.get("mirror_cleanup")),

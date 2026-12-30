@@ -432,6 +432,7 @@ class RecoverApprovalResponse(ResponseModel):
 class CloudDeletionSettings(ResponseModel):
     model_config = ConfigDict(extra="forbid")
     purge_delay_seconds: Literal[604800]
+    excluded_files_delay_seconds: Literal[86400] = Field(description="With excluded_files: the files stay on the server (ADR-0061).")
 
 
 class CloudDeletionSkipped(ResponseModel):
@@ -1082,7 +1083,8 @@ def _cloud_deletion_selection(action: CloudDeletionPreviewRequest) -> dict[str, 
 
 @router.get("/api/cloud-deletion", response_model=passthrough(CloudDeletionSettings))
 def cloud_deletion_settings(user: dict[str, Any] = Depends(current_user)):
-    return {"purge_delay_seconds": cloud_deletion_service.DELETION_DELAY_SECONDS}
+    return {"purge_delay_seconds": cloud_deletion_service.DELETION_DELAY_SECONDS,
+            "excluded_files_delay_seconds": cloud_deletion_service.EXCLUDED_FILES_DELAY_SECONDS}
 
 
 @router.post("/api/vaults/{vault_id}/cloud-deletion/preview", response_model=passthrough(CloudDeletionPreview))
@@ -1123,5 +1125,6 @@ def cloud_purge(
         "preview": scheduled.preview.as_dict(),
         "pending_until": scheduled.pending_until,
         "status": "pending_delay",
-        **_api_message(request, "api.cloud_purge_scheduled"),
+        **_api_message(request, "api.cloud_purge_scheduled_excluded" if action.excluded_files
+                       else "api.cloud_purge_scheduled"),
     }

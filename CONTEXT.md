@@ -116,7 +116,7 @@ The Owner's explicit permanent removal of Cloud-only content after a seven-day
 cancellable delay; it never removes Local Copies and never follows a deletion
 on the server on its own, except through the Owner's opt-in Mirror Cleanup.
 The one exception to Cloud-only is asked for apart: the cloud copies of
-Excluded files still on the server.
+Excluded files still on the server, after 24 hours instead of seven days.
 _Avoid_: Purge now, Hide, Sync deletion
 
 **Cloud Duplicate**:

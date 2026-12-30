@@ -150,7 +150,7 @@ export function FileDetails({ target, t, onClose, onRecover, onRefresh }: { targ
             {linkedJob.data.remediation?.original_job_ids.map((id) => <Button key={id} variant="secondary" onClick={() => setJobId(id)}>{t("remediation.original", { id })}</Button>)}
             {linkedJob.data.remediation?.current_job_id && <Button variant="secondary" onClick={() => setJobId(linkedJob.data!.remediation!.current_job_id!)}>{t("remediation.job", { id: linkedJob.data.remediation.current_job_id })}</Button>}
           </section>}
-          {pending.map((job) => <div key={job.id}><p>{t("essential.deletion_pending")}</p><Button disabled={busy} variant="secondary" onClick={() => void perform(() => api.cancelJobGroup(job.id, "cloud-purge"))}>{t("essential.cancel_deletion")}</Button></div>)}
+          {pending.map((job) => <div key={job.id}><p>{t("essential.deletion_pending", { date: formatDateTime(job.pending_until) })}</p><Button disabled={busy} variant="secondary" onClick={() => void perform(() => api.cancelJobGroup(job.id, "cloud-purge"))}>{t("essential.cancel_deletion")}</Button></div>)}
           {item.type === "file" && item.state === "cloud_only" && !item.local_exists && !pending.length && <details className="border-t border-line"><summary className="min-h-11 cursor-pointer py-3 font-semibold text-destructive">{t("essential.danger_zone")}</summary><p className="mb-3 text-sm">{t("ui.cloud_purge_local_note")}</p><Button disabled={busy} variant="danger" onClick={() => void perform(async () => {
             const [settings, preview] = await Promise.all([api.cloudDeletionSettings(), api.previewCloudDeletion({ path: item.path })]); setDeletion({ settings, preview });
           })}>{t("ui.cloud_purge_title")}</Button></details>}

@@ -36,7 +36,7 @@ function setup(items: unknown[], total = items.length, search = "") {
       const body = posts.at(-1)!.body;
       return jsonResponse(preview(body.duplicates_only ? {} : { object_count: 2163, duplicates_only: false }));
     }
-    if (url.startsWith("/api/cloud-deletion")) return jsonResponse({ purge_delay_seconds: 604800 });
+    if (url.startsWith("/api/cloud-deletion")) return jsonResponse({ purge_delay_seconds: 604800, excluded_files_delay_seconds: 86400 });
     if (/^\/api\/vaults\/\d+\/cloud-purge/.test(url)) {
       if (purgeStatus === 409) { purgeStatus = 202; return jsonResponse({ detail: "changed", message: "changed", message_key: "api.cloud_purge_selection_changed" }, 409); }
       return jsonResponse({ group_id: "g", job_ids: [1], status: "pending_delay" }, 202);
@@ -150,7 +150,7 @@ describe("«Delete from cloud?» summary in Italian and English (#725)", () => {
       const messages = catalog(locale);
       const tr = (key: string, params?: Record<string, string | number>) => translate(messages, key, params, locale);
       const scope = tr("ui.cloud_purge_scope_folder", { path: "upload/" });
-      const { unmount } = render(<CloudPurgeDialog open onOpenChange={() => undefined} path={scope} vaultName="Immich" settings={{ purge_delay_seconds: 604800 } as never}
+      const { unmount } = render(<CloudPurgeDialog open onOpenChange={() => undefined} path={scope} vaultName="Immich" settings={{ purge_delay_seconds: 604800, excluded_files_delay_seconds: 86400 } as never}
         preview={preview({ object_count: 23, duplicate_count: 23, eligible_count: 37, no_local_copy_count: 14, skipped: skippedAll })}
         t={tr} duplicatesOnly onDuplicatesOnlyChange={() => undefined} onConfirm={() => undefined} />);
       const text = document.body.textContent ?? "";
@@ -168,6 +168,18 @@ describe("«Delete from cloud?» summary in Italian and English (#725)", () => {
       expect(screen.queryByTestId("cloud-purge-released")).not.toBeInTheDocument();
     });
   }
+
+  it.each([
+    { locale: "it", excludedFiles: false, wait: "tra 7 giorni" }, { locale: "it", excludedFiles: true, wait: "tra 24 ore" },
+    { locale: "en", excludedFiles: false, wait: "in 7 days" }, { locale: "en", excludedFiles: true, wait: "in 24 hours" },
+  ])("says it starts $wait (ADR-0061)", ({ locale, excludedFiles, wait }) => {
+    const messages = catalog(locale);
+    render(<CloudPurgeDialog open onOpenChange={() => undefined} path="cache" vaultName="Immich" preview={preview({})} excludedFiles={excludedFiles}
+      settings={{ purge_delay_seconds: 604800, excluded_files_delay_seconds: 86400 }} onConfirm={() => undefined}
+      t={(key, params) => translate(messages, key, params, locale)} />);
+    expect(screen.getByTestId("cloud-purge-delay")).toHaveTextContent(wait);
+    expect(screen.getByTestId("cloud-purge-submit")).toHaveTextContent(wait);
+  });
 
   // #893: files left only in the cloud by «Free local space» are named apart.
   const released = [
