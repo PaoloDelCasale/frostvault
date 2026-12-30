@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { readOnMount, apiQueryKeys, fetchDisplayCurrency, fetchMe, fetchOverview, fetchVaults, logout, useCatalogEvents, type MeResponse, type VaultListItem } from "@/api";
+import { readOnMount, apiQueryKeys, fetchDisplayCurrency, fetchMe, fetchOverview, fetchVaults, fetchVersion, logout, useCatalogEvents, type MeResponse, type VaultListItem } from "@/api";
 import { useI18n } from "@/i18n";
 import { useTheme } from "@/theme";
 import { VaultHeader } from "@/layout/VaultHeader";
@@ -56,6 +56,8 @@ export default function App() {
   const vaults = session.data?.vaults ?? NO_VAULTS;
   const overview = useQuery({ queryKey: apiQueryKeys.overview(locale), queryFn: fetchOverview, enabled: Boolean(me) && !leaving, refetchInterval: 30_000 });
   const displayCurrency = useQuery({ queryKey: apiQueryKeys.displayCurrency, queryFn: fetchDisplayCurrency, enabled: Boolean(me) && !leaving, ...readOnMount });
+  // The server looks for a newer release once a day; a page left open hears of it within the hour.
+  const version = useQuery({ queryKey: apiQueryKeys.version, queryFn: fetchVersion, enabled: Boolean(me) && !leaving, refetchInterval: 60 * 60_000 });
   // Unreadable, amounts read as AWS lists them, in dollars and labelled so.
   const money = displayCurrency.data ?? (displayCurrency.isError ? LIST_PRICES : null);
   const refresh = useCallback(() => { void client.invalidateQueries({ queryKey: apiQueryKeys.general }); }, [client]);
@@ -96,7 +98,7 @@ export default function App() {
     <VaultSettingsPanel key={current.id} vaultId={current.id} vaultName={current.name} onStopped={() => { void loadVaults().then(() => navigate("/")); }} /></div> : unavailable;
   else page = <p role="alert" className="rounded-card border border-line bg-surface p-4">{t("nav.not_found")}</p>;
   return <MoneyContext.Provider value={money}><AppShell capabilities={{ currentVaultId: current?.id, allVaults: requested === undefined, locale, locales: me.locales, vaults }} queryClient={client} t={t}
-    section={section} openProblems={overview.data?.open_problem_count} problemCounts={problemCounts}
+    section={section} openProblems={overview.data?.open_problem_count} problemCounts={problemCounts} version={version.data}
     activity={<UploadActivity t={t} vaultId={current?.id} />} banner={preflight}
     handlers={{
       onNavigate: navigate,

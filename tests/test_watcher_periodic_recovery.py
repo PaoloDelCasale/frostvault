@@ -117,7 +117,7 @@ class PeriodicLostEventRecoveryTests(unittest.IsolatedAsyncioTestCase):
                                                       "mirror_cleanup",
                                                       "system_bucket", "vault_buckets",
                                                       "bucket_metrics", "billed_cost",
-                                                      "exchange_rates",
+                                                      "exchange_rates", "release_check",
                                                       "retained_versions"}],
                              ["scan", "scan"])
             queries = [call.args[0] for call in connection.execute.call_args_list]

@@ -5,7 +5,7 @@ import { render, type RenderResult } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { vi, type Mock } from "vitest";
 
-import { ApiQueryProvider, configureApiClient, resetApiClientForTests, type ApiFetch } from "@/api";
+import { ApiQueryProvider, configureApiClient, resetApiClientForTests, type ApiFetch, type VersionStatus } from "@/api";
 import { ToastRegion } from "@/components/Toast";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { VaultSettingsPanel } from "@/pages/vault-settings/VaultSettingsPanel";
@@ -110,6 +110,12 @@ export const defaultVaultBilledCost = {
 /** How amounts are shown until the Owner changes it: dollars, no VAT (#916). */
 export const defaultDisplayCurrency = {
   currency: "USD", vat_percent: 0, state: "not_needed", rates: {}, rates_date: null as string | null, currencies: ["EUR", "GBP", "USD"],
+};
+
+/** A release in use and nothing newer (#924). */
+export const defaultVersion: VersionStatus = {
+  version: "0.27.0", state: "current", check_enabled: true, available_version: null,
+  release_notes_url: "https://github.com/PaoloDelCasale/frostvault/releases/tag/v0.27.0",
 };
 
 /** The System page's view of the same state (#738). */

@@ -18,6 +18,7 @@ export async function mockApi(page: Page, vaults: MockVault[], answers: Record<s
     "/api/vaults": { items: vaults },
     "/api/general": { vaults: [], open_problem_count: 0, month: "2026-11", monthly_estimate: 0, previous_month_delta: null, currency: "USD" },
     "/api/display-currency": { currency: "USD", vat_percent: 0, state: "not_needed", rates: {}, rates_date: null, currencies: ["EUR", "USD"] },
+    "/api/version": { version: "0.27.0", state: "available", check_enabled: true, available_version: "0.28.0", release_notes_url: "https://github.com/PaoloDelCasale/frostvault/releases/tag/v0.28.0" },
     "/api/general/vaults": { items: [] },
     "/api/notifications": { items: [], unread_count: 0 },
   };

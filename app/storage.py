@@ -119,6 +119,7 @@ from .services import duplicate_cleanup as duplicate_cleanup_service
 from .services import mirror_cleanup as mirror_cleanup_service
 from .services import bucket_metrics as bucket_metrics_service
 from .services import display_currency as display_currency_service
+from .services import release_check as release_check_service
 from .services import background_scheduler, filesystem_watcher, periodic_workers
 from .services.shutdown import (
     WORKER_DRAIN_SECONDS, OperationCancelled, WorkerStopping, shutdown_state,
@@ -7066,6 +7067,14 @@ def read_exchange_rates_once() -> None:
         worker_error_store.log_worker_error("exchange_rates", exc)
 
 
+def read_latest_release_once() -> None:
+    """Ask for the newest release when it is due (#924); an unusable catalog is only logged."""
+    try:
+        release_check_service.run_due(db)
+    except Exception as exc:  # noqa: BLE001 - logged, retried at the next poll
+        worker_error_store.log_worker_error("release_check", exc)
+
+
 def ensure_vault_buckets_once() -> None:
     """Resume every due Vault Bucket creation (#735).
 
@@ -7299,6 +7308,12 @@ _SCHEDULED_WORKERS = (
     periodic_workers.PeriodicWorker(
         "exchange_rates", (lambda: read_exchange_rates_once(),),
         lambda: display_currency_service.POLL_SECONDS, own_health=True,
+    ),
+    # The Release Check (#924): GitHub is asked once a day, unless it is off or
+    # the image is not a release. Never a Problem: the System page shows it.
+    periodic_workers.PeriodicWorker(
+        "release_check", (lambda: read_latest_release_once(),),
+        lambda: release_check_service.POLL_SECONDS, own_health=True,
     ),
 )
 

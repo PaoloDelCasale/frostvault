@@ -74,6 +74,10 @@ for (const { width, nav, vaults, files } of [
     if (nav === "drawer") await expect(sidebar).toBeHidden();
     else {
       await expect(sidebar.getByTestId("nav-problem-count")).toBeVisible();
+      // The version in use stays in sight at the bottom, a newer one named (#924).
+      const version = sidebar.getByTestId("app-version");
+      await expect(version).toBeInViewport({ ratio: 1 });
+      await expect(version).toContainText("0.28.0");
       const { width: sidebarWidth } = (await sidebar.boundingBox())!;
       if (nav === "rail") expect(sidebarWidth).toBeLessThan(100);
       else expect(sidebarWidth).toBeGreaterThan(200);

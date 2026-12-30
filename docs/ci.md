@@ -136,6 +136,8 @@ Workflow: [`.github/workflows/publish-image.yml`](../.github/workflows/publish-i
   `sha-` tag from the gated SHA; version tags also get the full semver,
   major/minor, and `latest` tags. Ordinary `main` pushes do not move `latest`,
   so it remains the newest published release.
+- A version tag passes its version to the build (`FROSTVAULT_VERSION`), which the
+  app shows and the Release Check compares. Other builds have none.
 - A manual dispatch may set `promote_tag` to an existing full semantic version
   such as `0.3.0`. The workflow resolves `v0.3.0` to a commit, requires that
   commit's checks, then promotes that exact manifest to `latest` without

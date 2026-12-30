@@ -22,9 +22,18 @@ must be replaced before the corresponding integration is used. Important groups:
 | Scans | `SCAN_INTERVAL_SECONDS`, `SCAN_HASH_CONCURRENCY` (default 4, 1–32: Local Copies a full scan fingerprints at once; HDD arrays and FUSE unions such as Unraid `shfs` read faster with several reads queued, 1 restores one file at a time), `SOURCE_DEVICE_READ_CONCURRENCY` (1–16: reads in flight per Source Device, shared by scan verification and uploads; on an Unraid user share each array disk is a device; unset by default: 1 on a rotational disk and 3 on a solid-state or unknown one, from `/sys/block/<disk>/queue/rotational`; a value applies to every device), `SERVER_PRIORITY_IOWAIT_PERCENT` (empty or 0 = off: above this host iowait for 10 s, one read per device and no new uploads until 30 s below; see [ADR-0046](adr/0046-reads-per-source-device.md)) |
 
 All installation configuration is environment-only and takes effect on process
-restart. There is no mutable settings UI or API, except the one choice of how amounts are
-read, [Currency and VAT](billed-cost.md#display-currency-and-vat) on the System
-page. See [ADR-0009](adr/0009-effective-system-configuration.md).
+restart. There is no mutable settings UI or API, except two choices on the System
+page: how amounts are read, [Currency and VAT](billed-cost.md#display-currency-and-vat),
+and the [Release Check](#release-check). See [ADR-0009](adr/0009-effective-system-configuration.md).
+
+### Release Check
+
+The version in use is at the bottom of the navigation. Once a day FrostVault asks
+`api.github.com` which release is the newest and highlights the version when a
+newer one exists. The request carries nothing about the installation; GitHub sees
+the server's address. The check is on by default: turn it off on System → Version.
+FrostVault never updates itself. An image that was not built from a release tag
+has no version and never asks. See [ADR-0060](adr/0060-the-release-check-is-on-by-default.md).
 
 There is no audit or worker-error page. Sensitive/destructive actions (including
 cloud deletion, Recovery Kit downloads and folder reconnects) retain an

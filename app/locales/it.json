@@ -1727,5 +1727,18 @@
   "money.retry": "FrostVault riprova ogni ora.",
   "money.stale": "La Banca centrale europea non risponde da giorni: gli importi usano il cambio del {date}. FrostVault riprova ogni ora.",
   "billed_cost.exact": "Fattura AWS di {month}: {cost}, tasse escluse.",
-  "billed_cost.exact_show": "Importi esatti"
+  "billed_cost.exact_show": "Importi esatti",
+  "system.group_about": "Informazioni su FrostVault",
+  "version.title": "Versione",
+  "version.in_use": "Versione {version}",
+  "version.available": "Disponibile {version}",
+  "version.state_unversioned": "Non è una release",
+  "version.available_text": "È disponibile la versione {available}, ora usi la {version}. Per aggiornare, scarica la nuova immagine e ricrea il container.",
+  "version.current_text": "Usi la versione più recente, la {version}.",
+  "version.unknown_text": "Usi la versione {version}. FrostVault non è riuscito a cercarne una nuova: riprova ogni ora.",
+  "version.off_text": "Usi la versione {version}. FrostVault non ne cerca di più recenti.",
+  "version.unversioned_text": "Questa immagine non viene da una release: non c’è una versione da confrontare.",
+  "version.notes": "Novità della {version}",
+  "version.check": "Cerca nuove versioni",
+  "version.details": "Una volta al giorno FrostVault chiede a GitHub qual è l’ultima release. GitHub vede l’indirizzo di questo server, e nulla su di te o sui tuoi file.\nFrostVault non si aggiorna da solo. Con Docker Compose esegui docker compose pull, poi docker compose up -d. Su Unraid aggiorna il container dalla pagina Docker."
 }

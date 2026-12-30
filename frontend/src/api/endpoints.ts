@@ -16,17 +16,18 @@ import type {
   KeptCloudKeysResponse,
   LocaleUpdateResponse,
   LoginOptionsResponse,
-  MeResponse,
   MarkAllNotificationsReadResponse,
+  MeResponse,
   MetadataBackupRun as MetadataBackupRunWire,
   MetadataBackupRunAction,
   MetadataBackupRunResult as MetadataBackupRunResultWire,
-  MetadataBackupStatus as MetadataBackupStatusWire,
   MetadataBackupsResponse as MetadataBackupsResponseWire,
+  MetadataBackupStatus as MetadataBackupStatusWire,
   NotificationItem,
   NotificationsResponse,
   ProblemsResponse,
   RecoveryKitStatus,
+  ReleaseCheckUpdate,
   RetryFailedUploadsResponse,
   SourceDirectoryBrowseResponse,
   SourceVolumeInventoryResponse,
@@ -34,6 +35,7 @@ import type {
   VaultCreateResponse,
   VaultSelfServiceCreate,
   VaultsResponse,
+  VersionStatus,
 } from "./types";
 import { translate } from "@/i18n/translate";
 
@@ -263,6 +265,15 @@ export function fetchGeneralVaults(): Promise<GeneralVaultsResponse> {
 /** The billing export's status and every known bucket's Billed Cost (#738). */
 export function fetchBillingExport(): Promise<BillingExportStatus> {
   return apiRequest<BillingExportStatus>("/api/billing-export");
+}
+
+/** The release in use, a newer one, and the Release Check (#924). */
+export function fetchVersion(): Promise<VersionStatus> {
+  return apiRequest<VersionStatus>("/api/version");
+}
+
+export function updateReleaseCheck(setting: ReleaseCheckUpdate): Promise<VersionStatus> {
+  return apiRequest<VersionStatus>("/api/version", { method: "PUT", body: JSON.stringify(setting) });
 }
 
 /** The currency and VAT every amount is shown with (#916). */
