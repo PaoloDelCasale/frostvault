@@ -15,7 +15,7 @@ SQLAlchemy==2.1.10
 alembic==1.20.1
 httpx==0.29.0
 authlib==1.9.11
-cryptography==50.0.2
+cryptography==51.0.1
 PyYAML==6.0.4
 msgpack==1.2.4
 setuptools==84.2.1
