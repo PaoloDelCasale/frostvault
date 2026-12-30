@@ -22,6 +22,12 @@ AWS SSE-S3 and HTTPS remain required protections. After metadata restore,
 Reconnect Folder for each Vault and review the durable backup-date/updated-files
 warning. See [manual disaster recovery](metadata-backups.md).
 
+## Icon on the Unraid Docker page
+
+The image carries the `net.unraid.docker.icon` label, so Unraid shows the
+FrostVault icon without a change to the Compose file. To use another icon, set
+the same label on the service. Unraid keeps a downloaded icon by container name.
+
 ## Compose identity and fresh host data directory
 
 The published image bakes in the default Unraid account `archive` (`99:100`).

@@ -256,6 +256,21 @@ class DockerfileHardeningTests(unittest.TestCase):
         )
         self.assertIn("PYTHONDONTWRITEBYTECODE=1", dockerfile)
 
+    def test_the_icons_the_image_and_the_page_name_exist(self) -> None:
+        # Unraid downloads the label's address from the repository's main branch.
+        icon = re.search(
+            r'net\.unraid\.docker\.icon="https://raw\.githubusercontent\.com/'
+            r'PaoloDelCasale/frostvault/main/([^"]+\.png)"',
+            DOCKERFILE_PATH.read_text(encoding="utf-8"),
+        )
+        self.assertIsNotNone(icon)
+        self.assertTrue((REPO_ROOT / icon.group(1)).is_file())
+        page = (REPO_ROOT / "frontend/index.html").read_text(encoding="utf-8")
+        links = re.findall(r'<link rel="(?:icon|apple-touch-icon)" href="/([^"]+)"', page)
+        self.assertEqual(links, ["favicon.ico", "favicon.svg", "apple-touch-icon.png"])
+        for name in links:
+            self.assertTrue((REPO_ROOT / "frontend/public" / name).is_file(), name)
+
     def test_image_installs_postgresql_16_client_tools(self) -> None:
         """Production image must ship PG 16 clients for metadata backup/verify (issue #7)."""
         dockerfile = DOCKERFILE_PATH.read_text(encoding="utf-8")
