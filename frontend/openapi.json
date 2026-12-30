@@ -10879,6 +10879,108 @@
         ],
         "title": "RetryFailedUploadsResponse"
       },
+      "ScanProgress": {
+        "properties": {
+          "step": {
+            "type": "string",
+            "title": "Step",
+            "description": "registration, traversal, verification, cloud or closing."
+          },
+          "done": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Done",
+            "description": "Folders, files or cloud versions done in this step."
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total",
+            "description": "How many are expected; null when unknown."
+          },
+          "percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Percent",
+            "description": "Of the whole scan; it never decreases. Null without a previous scan or a total."
+          },
+          "remaining_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining Seconds",
+            "description": "Estimated; null with no percentage and while fingerprints are read."
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/ScanProgressStep"
+            },
+            "type": "array",
+            "title": "Steps",
+            "description": "The bar in order; empty with no percentage."
+          }
+        },
+        "type": "object",
+        "required": [
+          "step",
+          "done",
+          "total",
+          "percent",
+          "remaining_seconds",
+          "steps"
+        ],
+        "title": "ScanProgress",
+        "description": "The bar of the running Full Scan, from the registration of the watches (#930)."
+      },
+      "ScanProgressStep": {
+        "properties": {
+          "step": {
+            "type": "string",
+            "title": "Step"
+          },
+          "share": {
+            "type": "number",
+            "title": "Share",
+            "description": "Percent of the whole bar this step takes."
+          },
+          "filled": {
+            "type": "number",
+            "title": "Filled",
+            "description": "Percent of this step that is done."
+          }
+        },
+        "type": "object",
+        "required": [
+          "step",
+          "share",
+          "filled"
+        ],
+        "title": "ScanProgressStep",
+        "description": "One step of the running scan, as a part of its bar."
+      },
       "ScanResponse": {
         "properties": {
           "message": {
@@ -14006,6 +14108,17 @@
               }
             ],
             "title": "Scan Phase"
+          },
+          "scan_progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScanProgress"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when no scan of the Vault is running."
           },
           "verify_files_total": {
             "anyOf": [

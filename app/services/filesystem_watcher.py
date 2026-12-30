@@ -71,8 +71,11 @@ class WatcherHost(Protocol):
         """How many of ``wanted`` more native observers the system allows now."""
 
     def prepare_reconcile(self, vault: dict[str, Any]) -> None:
-        """A watcher that a scan is due for starts registering: begin what does not
-        depend on the folders (#930). Must return at once."""
+        """A watcher that a scan is due for starts registering: show it, and begin
+        what does not depend on the folders (#930). Must not wait for it."""
+
+    def abandon_reconcile(self, vault_id: int) -> None:
+        """What ``prepare_reconcile`` announced ended with no registration."""
 
     def enabled_vaults(self) -> list[dict[str, Any]]:
         """The active Vaults, as rows with ``id``, ``source_root`` and their root identity."""
@@ -264,6 +267,7 @@ async def watch_vault(host: WatcherHost, vault: dict[str, Any]) -> None:
         await _run(host, vault)
     finally:
         watch_plan.forget_registration(int(vault["id"]), owner=asyncio.current_task())
+        host.abandon_reconcile(int(vault["id"]))
 
 
 async def _run(host: WatcherHost, vault: dict[str, Any]) -> None:
@@ -427,7 +431,7 @@ async def _run(host: WatcherHost, vault: dict[str, Any]) -> None:
                 })
 
             if scan_task is None and next_scan_at is not None and loop.time() >= next_scan_at:
-                host.prepare_reconcile(vault)
+                await asyncio.to_thread(host.prepare_reconcile, vault)
             watcher = await new_observer()
             successor = None
             rearm_required = False
@@ -586,6 +590,7 @@ async def _run(host: WatcherHost, vault: dict[str, Any]) -> None:
         except Exception as exc:
             now = loop.time()
             collect_reconcile()
+            host.abandon_reconcile(vault_id)
             # A folder that vanished while the observer registered it is the
             # churn of a live source, not a broken watcher (#690): register
             # again soon, quietly, and walk that path. The events around the

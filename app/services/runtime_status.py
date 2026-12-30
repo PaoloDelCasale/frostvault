@@ -7,6 +7,8 @@ import threading
 import time
 from typing import Any, Iterator
 
+from . import scan_progress
+
 
 class VaultLock:
     """The per-Vault filesystem lock, which knows who holds it and since when (#759).
@@ -171,4 +173,6 @@ def snapshot_runtime_status_for_stats(vault_id: int) -> dict[str, Any]:
             }
     # A requested scan waiting for the Vault, and what holds it (#759).
     result.update(scan_waiting(int(vault_id)))
+    # The bar of the whole scan, from the registration of the watches (#930).
+    result["scan_progress"] = scan_progress.snapshot(int(vault_id))
     return result

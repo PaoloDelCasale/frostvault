@@ -59,14 +59,19 @@ class CloudListing:
 def read(
     client: Any, vault: dict[str, Any], *, checkpoint: Callable[[], None],
     latest: bool = False, entries: bool = False,
+    on_page: Callable[[int], None] = lambda _versions: None,
 ) -> CloudListing:
-    """List every version of the Vault; ``checkpoint`` may stop it at each page."""
+    """List every version of the Vault; ``checkpoint`` may stop it at each page.
+
+    ``on_page`` is told how many versions have been seen so far.
+    """
     # The target's prefix: empty in a Vault Bucket, vaults/<uuid>/ in a shared one.
     prefix = vault_object_prefix(vault)
     listing = CloudListing(
         vault["s3_bucket"], prefix,
         datetime.now(timezone.utc).replace(microsecond=0), time.monotonic(),
     )
+    on_page(0)
     paginator = client.get_paginator("list_object_versions")
     for page in paginator.paginate(Bucket=listing.bucket, Prefix=prefix):
         checkpoint()
@@ -93,6 +98,7 @@ def read(
         if latest:
             for marker in markers:
                 _note_latest(listing.latest, {**marker, "_delete_marker": True})
+        on_page(len(listing.versions))
     return listing
 
 

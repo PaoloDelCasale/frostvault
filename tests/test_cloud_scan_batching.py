@@ -372,8 +372,9 @@ class CloudScanLockAndBatchTests(unittest.TestCase):
                 count = scan_cloud(dict(VAULT), "2026-07-21T10:00:00+00:00")
             self.assertEqual(count, CLOUD_SCAN_WRITE_BATCH_SIZE + 1)
             self.assertFalse(listing_during_db["value"])
-            # two version batches + unseen-missing write
-            self.assertEqual(db_contexts.count("enter"), 3)
+            # the count of known versions for the scan's bar (#930)
+            # + two version batches + unseen-missing write
+            self.assertEqual(db_contexts.count("enter"), 4)
 
     def test_lease_renewal_succeeds_during_listing_io(self) -> None:
         with fresh_database() as database:

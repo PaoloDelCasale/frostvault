@@ -55,7 +55,7 @@ export type {
 
 export { vaultApi } from "./vault";
 export type { VaultApi } from "./vault";
-export { useVaultStats } from "./useVaultStats";
+export { statsRefreshMs, useVaultStats } from "./useVaultStats";
 export { uploadBacklog, useUploadActivity } from "./uploadActivity";
 
 
