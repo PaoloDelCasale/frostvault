@@ -7309,8 +7309,8 @@ _SCHEDULED_WORKERS = (
         "exchange_rates", (lambda: read_exchange_rates_once(),),
         lambda: display_currency_service.POLL_SECONDS, own_health=True,
     ),
-    # The Release Check (#924): GitHub is asked once a day, unless it is off or
-    # the image is not a release. Never a Problem: the System page shows it.
+    # The Release Check (#924): GitHub is asked once an hour, unless it is off or
+    # the image is not a release. Never a Problem: a notification says it once.
     periodic_workers.PeriodicWorker(
         "release_check", (lambda: read_latest_release_once(),),
         lambda: release_check_service.POLL_SECONDS, own_health=True,

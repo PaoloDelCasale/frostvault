@@ -1,8 +1,9 @@
-import { vaultFilesUrl, vaultSettingsUrl } from "@/router";
+import { systemUrl, vaultFilesUrl, vaultSettingsUrl } from "@/router";
 
 /** Where a problem or notification is remedied: the file, else the Vault settings. */
 export function problemLink(vaultId: number | null, params: Record<string, unknown>): string {
-  if (!vaultId) return "/system";
+  // A newer FrostVault release: what it brings and how to update (ADR-0062).
+  if (!vaultId) return params.available ? systemUrl("version") : "/system";
   // A Vault Deletion acts on a Tombstone, reachable only from the Overview (#717).
   if (params.vault_deletion) return "/#archived";
   // A Vault Bucket not created yet (#735): the Vault is listed on the Overview.

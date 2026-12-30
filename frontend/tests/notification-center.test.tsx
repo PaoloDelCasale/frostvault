@@ -94,6 +94,14 @@ describe("NotificationCenter", () => {
     resetApiClientForTests();
   });
 
+  it("opens the version on the System page from a new release", async () => {
+    const item = { ...notificationItem({ title: "New version available: 0.28.0" }), vault_id: null, job_id: null,
+      event: "release_available", message_params: { version: "0.27.0", available: "0.28.0" } };
+    renderCenter(async () => jsonResponse({ items: [item], unread_count: 1, open_problem_count: 0, email_configured: false, has_more: false }));
+    await userEvent.click(await screen.findByTestId("notification-bell"));
+    expect(await screen.findByRole("link", { name: "New version available: 0.28.0" })).toHaveAttribute("href", "/system#version");
+  });
+
   it("keeps open problems distinct from unread notifications and displays current resolution", async () => {
     const user = userEvent.setup();
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {

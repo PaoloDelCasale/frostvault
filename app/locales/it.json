@@ -304,6 +304,8 @@
   "notification.recovery_completed.body": "{path} è di nuovo sul server.",
   "notification.recovery_failed.title": "Recupero fallito",
   "notification.recovery_failed.body": "Impossibile recuperare {path}. Controlla il recupero e riprova.",
+  "notification.release_available.title": "Nuova versione disponibile: {available}",
+  "notification.release_available.body": "Ora usi FrostVault {version}. Per aggiornare, scarica la nuova immagine e ricrea il container.",
   "notification.weekly_summary.title": "Riepilogo settimanale",
   "notification.weekly_summary.body": "Riepilogo settimanale",
   "notification.weekly_summary.all_well": "Tutto in ordine.",
@@ -1755,5 +1757,5 @@
   "version.unversioned_text": "Questa immagine non viene da una release: non c’è una versione da confrontare.",
   "version.notes": "Novità della {version}",
   "version.check": "Cerca nuove versioni",
-  "version.details": "Una volta al giorno FrostVault chiede a GitHub qual è l’ultima release. GitHub vede l’indirizzo di questo server, e nulla su di te o sui tuoi file.\nFrostVault non si aggiorna da solo. Con Docker Compose esegui docker compose pull, poi docker compose up -d. Su Unraid aggiorna il container dalla pagina Docker."
+  "version.details": "Ogni ora FrostVault chiede a GitHub qual è l’ultima release. Se ce n’è una nuova ricevi una notifica nell’app. GitHub vede l’indirizzo di questo server, e nulla su di te o sui tuoi file.\nFrostVault non si aggiorna da solo. Con Docker Compose esegui docker compose pull, poi docker compose up -d. Su Unraid aggiorna il container dalla pagina Docker."
 }

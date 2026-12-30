@@ -304,6 +304,8 @@
   "notification.recovery_completed.body": "{path} is back on the server.",
   "notification.recovery_failed.title": "Recovery failed",
   "notification.recovery_failed.body": "Could not recover {path}. Check the recovery and try again.",
+  "notification.release_available.title": "New version available: {available}",
+  "notification.release_available.body": "You are using FrostVault {version}. To update, pull the new image and recreate the container.",
   "notification.weekly_summary.title": "Weekly summary",
   "notification.weekly_summary.body": "Weekly summary",
   "notification.weekly_summary.all_well": "All is well.",
@@ -1755,5 +1757,5 @@
   "version.unversioned_text": "This image was not built from a release, so there is no version to compare.",
   "version.notes": "What’s new in {version}",
   "version.check": "Look for new versions",
-  "version.details": "Once a day FrostVault asks GitHub which release is the newest. GitHub sees this server’s address, and nothing about you or your files.\nFrostVault never updates itself. With Docker Compose, run docker compose pull, then docker compose up -d. On Unraid, update the container from the Docker page."
+  "version.details": "Every hour FrostVault asks GitHub which release is the newest. A new one brings a notification in the app. GitHub sees this server’s address, and nothing about you or your files.\nFrostVault never updates itself. With Docker Compose, run docker compose pull, then docker compose up -d. On Unraid, update the container from the Docker page."
 }

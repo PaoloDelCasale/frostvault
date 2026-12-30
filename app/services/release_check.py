@@ -1,9 +1,13 @@
 """The version in use and the Release Check (#924, ADR-0060).
 
 The release build writes its version into the image (``FROSTVAULT_VERSION``);
-an image built from ``main`` or by hand has none. Once a day a versioned
+an image built from ``main`` or by hand has none. Once an hour a versioned
 installation asks GitHub which release is the newest, unless the Owner turned
 the check off (``release_check``, one row). A failed read keeps the last answer.
+
+A newer release is one in-app notification, never an email (ADR-0062). It is
+marked read by itself once it is in use, replaced by a newer one, or the check
+is turned off.
 
 Only the version number is taken from the answer. The address of the release
 notes is built here, so nothing GitHub sends is ever a link in the app.
@@ -20,15 +24,16 @@ from typing import Any, Callable
 import httpx
 
 from ..config import settings
+from . import notifications
 
 
 LATEST_RELEASE_URL = "https://api.github.com/repos/PaoloDelCasale/frostvault/releases/latest"
 RELEASE_NOTES_URL = "https://github.com/PaoloDelCasale/frostvault/releases/tag/v{version}"
-READ_INTERVAL = timedelta(days=1)
-RETRY_INTERVAL = timedelta(hours=1)
+CHECK_INTERVAL = timedelta(hours=1)
 # After this long without an answer, "the newest" is no longer claimed.
 STALE_AFTER = timedelta(days=4)
 POLL_SECONDS = 15 * 60
+NOTICE = "release_available"
 _TIMEOUT_SECONDS = 5.0
 # GitHub allows release notes of 125,000 characters; the answer carries them.
 _MAX_BYTES = 1024 * 1024
@@ -75,13 +80,10 @@ class ReleaseCheck:
         return "current" if self.read_at and moment - self.read_at <= STALE_AFTER else "unknown"
 
     def due(self, now: datetime) -> bool:
-        """Whether to ask now: a day after an answer, an hour after a failure."""
+        """Whether to ask now: an hour after the last request, answered or not."""
         if not self.enabled or current_version() is None:
             return False
-        if self.checked_at is None:
-            return True
-        waited = READ_INTERVAL if self.read_at == self.checked_at else RETRY_INTERVAL
-        return now - self.checked_at >= waited
+        return self.checked_at is None or now - self.checked_at >= CHECK_INTERVAL
 
 
 def load(connection: Any) -> ReleaseCheck:
@@ -138,15 +140,31 @@ def fetch_latest() -> str:
     return parse_release(content)
 
 
+def _update_notice(connection: Any) -> None:
+    """One notification for the newer release, if any; those of the others are read."""
+    check = load(connection)
+    key = f"{NOTICE}:{check.latest_version}" if check.update_available() else None
+    connection.execute(
+        "UPDATE notifications SET read_at = now() "
+        "WHERE event = %s AND read_at IS NULL AND dedupe_key IS DISTINCT FROM %s", (NOTICE, key))
+    if key is not None:
+        notifications.enqueue_notification(
+            connection, event=NOTICE, title="", title_key=f"notification.{NOTICE}.title",
+            body_key=f"notification.{NOTICE}.body", dedupe_key=key,
+            message_params={"version": current_version(), "available": check.latest_version})
+
+
 def run_due(database: Callable[[], Any], *, now: datetime | None = None) -> bool:
     """Ask for the newest release when it is due; True when GitHub was asked.
 
     No connection is held while it answers. A failure is only logged: the last
-    answer stays, and the System page says when it is too old.
+    answer stays, and the System page says when it is too old. The notification
+    follows the last answer even when it is not yet time to ask again.
     """
     moment = now or datetime.now(timezone.utc)
     with database() as connection:
         if not load(connection).due(moment):
+            _update_notice(connection)
             return False
     try:
         latest = fetch_latest()
@@ -159,4 +177,5 @@ def run_due(database: Callable[[], Any], *, now: datetime | None = None) -> bool
         connection.execute(
             "UPDATE release_check SET latest_version = %s, read_at = %s, checked_at = %s WHERE id = 1",
             (latest, moment, moment))
+        _update_notice(connection)
     return True

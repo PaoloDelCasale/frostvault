@@ -28,12 +28,13 @@ and the [Release Check](#release-check). See [ADR-0009](adr/0009-effective-syste
 
 ### Release Check
 
-The version in use is at the bottom of the navigation. Once a day FrostVault asks
-`api.github.com` which release is the newest and highlights the version when a
-newer one exists. The request carries nothing about the installation; GitHub sees
+The version in use is at the bottom of the navigation. Every hour FrostVault asks
+`api.github.com` which release is the newest. When a newer one exists it highlights
+the version and adds one in-app notification, never an email. The request carries nothing about the installation; GitHub sees
 the server's address. The check is on by default: turn it off on System → Version.
 FrostVault never updates itself. An image that was not built from a release tag
-has no version and never asks. See [ADR-0060](adr/0060-the-release-check-is-on-by-default.md).
+has no version and never asks. See [ADR-0060](adr/0060-the-release-check-is-on-by-default.md)
+and [ADR-0062](adr/0062-a-new-release-is-one-notification.md).
 
 There is no audit or worker-error page. Sensitive/destructive actions (including
 cloud deletion, Recovery Kit downloads and folder reconnects) retain an
