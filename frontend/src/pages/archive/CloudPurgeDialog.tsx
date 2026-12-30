@@ -61,7 +61,8 @@ function DeletionSummary({ preview, t }: { preview: CloudDeletionPreview; t: Tra
 }
 
 function formatDelay(seconds: number, t: Translate): string {
-  const { value, unit } = seconds >= 86400
+  // One day reads as «24 hours».
+  const { value, unit } = seconds > 86400
     ? { value: Math.round(seconds / 86400), unit: "days" }
     : pickDurationUnit(seconds);
   return t(`ui.duration_${unit}`, { count: value });
@@ -122,6 +123,8 @@ export function CloudPurgeDialog({
   }, [open]);
 
   const { approx } = useMoney();
+  const delaySeconds = excludedFiles ? settings?.excluded_files_delay_seconds : settings?.purge_delay_seconds;
+  const delay = delaySeconds == null ? null : formatDelay(delaySeconds, t);
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -174,11 +177,9 @@ export function CloudPurgeDialog({
         {preview && !previewing && (preview.object_count > 0 || preview.mode === "selection") ? <DeletionSummary preview={preview} t={t} /> : null}
         {preview && !previewing && preview.object_count > 0 ? <MinimumStorageNote amount={preview.minimum_storage} t={t} testId="cloud-purge-minimum" /> : null}
         {preview && !previewing && preview.object_count > 0 ? <RetentionLockNote amount={preview.retention_lock} t={t} testId="cloud-purge-retention-lock" /> : null}
-        {settings?.purge_delay_seconds != null ? (
+        {delay != null ? (
           <p className="text-sm font-semibold" data-testid="cloud-purge-delay">
-            {t("ui.cloud_purge_delay", {
-              delay: formatDelay(settings.purge_delay_seconds, t),
-            })}
+            {t("ui.cloud_purge_delay", { delay })}
           </p>
         ) : null}
         <FormField
@@ -229,11 +230,11 @@ export function CloudPurgeDialog({
             type="submit"
             variant="danger"
             className="min-h-11 min-w-0 shrink whitespace-normal text-center"
-            disabled={busy || previewing || !preview || !preview.object_count || confirmation !== vaultName}
+            disabled={busy || previewing || delay == null || !preview || !preview.object_count || confirmation !== vaultName}
             aria-busy={busy || undefined}
             data-testid="cloud-purge-submit"
           >
-            {busy ? t("ui.cloud_purge_scheduling") : t("ui.cloud_purge_submit")}
+            {busy ? t("ui.cloud_purge_scheduling") : delay == null ? t("files.cloud_purge") : t("ui.cloud_purge_submit", { delay })}
           </Button>
         </div>
       </form>

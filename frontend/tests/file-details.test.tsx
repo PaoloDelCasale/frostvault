@@ -21,7 +21,7 @@ function setup(state: string, local: boolean, conflict = false, reconciliation =
     if (/^\/api\/vaults\/\d+\/jobs/.test(url)) return jsonResponse({ groups: pending ? [{ id: "old-folder-delete", path: "parent-folder", action: "cloud-purge", status: "pending_delay" }] : [] });
     if (/^\/api\/vaults\/\d+\/cloud-purge/.test(url) && purgeFailure) return jsonResponse(purgeFailure, 409);
     if (/^\/api\/vaults\/\d+\/cloud-deletion\/preview/.test(url)) return jsonResponse({ object_count: 1, version_count: 1, delete_marker_count: 0, byte_count: 12 });
-    if (url.startsWith("/api/cloud-deletion")) return jsonResponse({ purge_delay_seconds: 604800 });
+    if (url.startsWith("/api/cloud-deletion")) return jsonResponse({ purge_delay_seconds: 604800, excluded_files_delay_seconds: 86400 });
     return jsonResponse({});
   }) });
   renderWithQueryClient(<FileDetails target={{ item: stale, vaultId: 2, vaultName: "Second" }} t={t} onClose={vi.fn()} onRecover={vi.fn()} onRefresh={vi.fn()} />);

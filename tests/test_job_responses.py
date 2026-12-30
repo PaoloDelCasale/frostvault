@@ -155,7 +155,8 @@ class LocalWorkResponsesTests(CloudDeletionFixture):
 
     def test_cloud_deletion_preview_schedule_and_cancel(self) -> None:
         self.cloud_only()
-        self.assertEqual(self.answer("GET", "/api/cloud-deletion"), {"purge_delay_seconds": 604800})
+        self.assertEqual(self.answer("GET", "/api/cloud-deletion"), {
+            "purge_delay_seconds": 604800, "excluded_files_delay_seconds": 86400})
         preview = self.answer("POST", "/api/vaults/2/cloud-deletion/preview", json={"path": "report.txt"})
         self.assertEqual(set(preview), PREVIEW_KEYS)
         self.assertEqual(set(preview["skipped"]), {

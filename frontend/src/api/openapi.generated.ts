@@ -2318,6 +2318,12 @@ export interface components {
              * @constant
              */
             purge_delay_seconds: 604800;
+            /**
+             * Excluded Files Delay Seconds
+             * @description With excluded_files: the files stay on the server (ADR-0061).
+             * @constant
+             */
+            excluded_files_delay_seconds: 86400;
         };
         /** CloudDeletionSkipped */
         CloudDeletionSkipped: {

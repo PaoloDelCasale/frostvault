@@ -41,7 +41,7 @@ class CloudDeletionHttpTests(fixtures.CloudDeletionFixture):
         preview = self.client.post("/api/vaults/2/cloud-deletion/preview",json={"path":"report.txt"},headers=self.headers)
         self.assertEqual(preview.status_code,200,preview.text)
         self.assertEqual(preview.json()["version_count"],1)
-        self.assertEqual(self.client.get("/api/cloud-deletion").json(),{"purge_delay_seconds":604800})
+        self.assertEqual(self.client.get("/api/cloud-deletion").json(),{"purge_delay_seconds":604800,"excluded_files_delay_seconds":86400})
         scheduled = self.client.post("/api/vaults/2/cloud-purge",json=self.payload,headers=self.headers)
         self.assertEqual(scheduled.status_code,202,scheduled.text)
         with self.db() as connection:

@@ -29,7 +29,7 @@ function setup(search: string, routes: { items?: unknown[]; disk?: unknown; prev
     if (url.startsWith("/api/vaults/3/operation-policy")) return jsonResponse(policy);
     if (url.startsWith("/api/vaults/3/exclusions/inclusion-preview")) return jsonResponse(routes.preview);
     if (url.startsWith("/api/vaults/3/exclusions/")) return jsonResponse(policy);
-    if (url === "/api/cloud-deletion") return jsonResponse({ purge_delay_seconds: 604800 });
+    if (url === "/api/cloud-deletion") return jsonResponse({ purge_delay_seconds: 604800, excluded_files_delay_seconds: 86400 });
     if (url === "/api/vaults/3/cloud-deletion/preview") return jsonResponse(deletionPreview);
     if (url === "/api/vaults/3/cloud-purge") return jsonResponse({ group_id: "g", job_ids: [1, 2], status: "pending_delay" }, 202);
     if (/^\/api\/vaults\/\d+\/stats$/.test(url)) return jsonResponse({ states: {}, protection_state: "protected", storage: {}, active_jobs: 0, runtime: {}, source_volume: {} });

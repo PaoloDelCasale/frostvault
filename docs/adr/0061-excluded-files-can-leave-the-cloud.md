@@ -27,8 +27,9 @@ move the folder back.
   only copy of its content: it is counted as skipped and left to «Delete from
   cloud».
 - **Named files and folders only**, never a whole list view or Vault.
-- **The same seven days**, cancellable, with Minimum Storage Duration and
-  Retention Lock shown and applied as in every other deletion.
+- **24 hours, cancellable** (seven days until 0.29.0; see below), with Minimum
+  Storage Duration and Retention Lock shown and applied as in every other
+  deletion.
 - **Checked again one by one.** At execution a file no longer on the server, or no
   longer excluded, is skipped alone and keeps its cloud copy; the others proceed,
   as in an automatic group (ADR-0048). A folder with a busy cache would otherwise
@@ -42,6 +43,17 @@ move the folder back.
 - **The schema says so too.** `cloud_purge_requests.excluded_files` (migration
   0025) marks the request; `cleanup_batches_guard` still refuses a grant for a
   file with a Local Copy in any other request, and requires one in this.
+
+## Why 24 hours and not seven days
+
+Changed by the Owner on 2026-12-30. Seven days protect the only copy of a file;
+here the file stays on the server, and a mistake is undone by including it
+again and uploading it. A day is enough to notice the wrong folder, and the space
+comes back the next day. The delay is fixed, not a setting. A request made while
+it was seven days keeps the date it was given.
+
+Rejected: no delay, since a deletion could no longer be cancelled; a choice in
+each dialog, one more decision for little gain.
 
 ## Consequences
 

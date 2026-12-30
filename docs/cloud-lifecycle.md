@@ -65,7 +65,7 @@ Storage plans, minimum storage durations, Retention Lock, cloud deletion, Mirror
   cancels the request instead of deleting the only cloud copy by mistake.
 - **Delete the copies in the cloud** of an excluded file or folder is the one
   deletion of files still on the server, for something uploaded by mistake: the
-  files stay there, without a backup. Same confirmation and seven-day cancellable
+  files stay there, without a backup. Same confirmation, with a 24-hour cancellable
   delay. Cloud-only files are skipped. At execution a file no longer on the
   server keeps its cloud copy; including it again withdraws the request. See
   [ADR-0061](adr/0061-excluded-files-can-leave-the-cloud.md).

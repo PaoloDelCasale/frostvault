@@ -137,9 +137,17 @@ class ExecutionTests(ExcludedFilesCase):
         self.assertIn(cloud_deletion.INCLUDED_AGAIN,
                       self.job_of(scheduled.group_id, self.ids["b.bin"])["message"])
 
-    def test_nothing_runs_before_the_seven_days(self) -> None:
+    def ask_ago(self, **age) -> cloud_deletion.ScheduledDeletion:
+        return self.ask(requested_at=(datetime.now(timezone.utc) - timedelta(**age)).isoformat())
+
+    def test_it_runs_after_24_hours(self) -> None:
         self.exclude(RULE)
-        scheduled = self.ask(requested_at=storage.now_iso())
+        self.run_group(self.ask_ago(hours=24, minutes=1))
+        self.assertEqual(len(self.provider.deleted), 2)
+
+    def test_nothing_runs_before_the_24_hours(self) -> None:
+        self.exclude(RULE)
+        scheduled = self.ask_ago(hours=23, minutes=50)
         self.assertIsNone(self.claim_group(scheduled.job_ids[0]))
         with self.db() as connection:
             cancelled = cloud_deletion.cancel_cloud_deletion(

@@ -5628,12 +5628,19 @@
             "type": "integer",
             "const": 604800,
             "title": "Purge Delay Seconds"
+          },
+          "excluded_files_delay_seconds": {
+            "type": "integer",
+            "const": 86400,
+            "title": "Excluded Files Delay Seconds",
+            "description": "With excluded_files: the files stay on the server (ADR-0061)."
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "purge_delay_seconds"
+          "purge_delay_seconds",
+          "excluded_files_delay_seconds"
         ],
         "title": "CloudDeletionSettings"
       },
