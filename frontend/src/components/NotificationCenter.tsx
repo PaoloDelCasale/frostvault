@@ -24,6 +24,9 @@ type NotificationCenterProps = {
 /** Bodies longer than this may overflow the two-line clamp. */
 const NOTIFICATION_CLAMP_CHARS = 120;
 
+/** Notifications of no Vault that still have a page to open. */
+const LINKED_EVENTS = new Set(["weekly_summary", "release_available"]);
+
 function notificationLabel(
   t: NotificationTranslator | undefined,
   key: string,
@@ -101,7 +104,7 @@ function NotificationRow({
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-2">
           <h3 className="min-w-0 flex-1 break-words text-sm font-bold leading-snug text-ink">
-            {item.vault_id || item.event === "weekly_summary" ? <a className="underline" href={problemLink(item.vault_id, item.message_params)}>{title}</a> : title}
+            {item.vault_id || LINKED_EVENTS.has(item.event) ? <a className="underline" href={problemLink(item.vault_id, item.message_params)}>{title}</a> : title}
           </h3>
           <time
             className="shrink-0 pt-0.5 text-xs text-muted"

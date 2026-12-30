@@ -1,6 +1,8 @@
 # The Release Check is on by default and only informs
 
-Status: accepted by the Owner on 2026-12-30.
+Status: accepted by the Owner on 2026-12-30; amended in part by
+[ADR-0062](0062-a-new-release-is-one-notification.md): GitHub is asked every
+hour, and a newer release is also one in-app notification.
 
 ## Context
 
