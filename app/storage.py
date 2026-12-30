@@ -28,7 +28,7 @@ from .services.upload_snapshot import PartDigests, prepare_upload_snapshot, vali
 from watchfiles import Change
 
 # The native observer runs in a child process with its own GIL (ADR-0053).
-from .services.watch_process import awatch
+from .services.watch_process import awatch, spare_observers
 
 from .config import is_placeholder, settings
 from .services.archive_versions import ArchiveVersions
@@ -48,7 +48,7 @@ from .services.catalog_event_hub import publish_committed_event
 from .services.catalog_events import record_catalog_revision
 from .i18n import parse_message_params, translate
 from .services.s3_preflight import check_bucket_readiness, failure_message_key, preflight_failure_message
-from .services import cloud_preflight_gate
+from .services import cloud_listing, cloud_preflight_gate
 from .services.catalog_audit import audit_vault_catalog
 from .services.directory_aggregates import (
     mark_path_dirty,
@@ -424,14 +424,20 @@ def _scan_tree(
         if _persisted_scan(vault):
             _current_verified_scan_row(connection, vault)
         if scan_journal is not None:
+            looked_up = time.monotonic()
             entries = scan_journal.setdefault("entries", {})
-            for relative, _file_type, _size, _mtime_ns, _observed_at in pending:
-                if relative in entries:
-                    continue
-                entries[relative] = connection.execute(
-                    f"SELECT {_JOURNAL_COLUMNS_SQL} FROM files WHERE path=%s AND vault_id=%s",
-                    (relative, vault_id),
-                ).fetchone()
+            unsaved = [entry[0] for entry in pending if entry[0] not in entries]
+            if unsaved:
+                # One lookup per batch, never one per file (#930).
+                saved = {
+                    row.pop("path"): row for row in connection.execute(
+                        f"SELECT path, {_JOURNAL_COLUMNS_SQL} FROM files"
+                        " WHERE vault_id=%s AND path = ANY(%s::text[])",
+                        (vault_id, unsaved),
+                    ).fetchall()
+                }
+                entries.update((relative, saved.get(relative)) for relative in unsaved)
+            traversal["journal"] += time.monotonic() - looked_up
         for relative in unreadable_paths:
             report_problem(connection, event="file_unreadable", vault_id=vault_id, path=relative)
         unreadable_paths.clear()
@@ -531,11 +537,11 @@ def _scan_tree(
             ).fetchall():
                 fingerprinted[row["path"]] = (row["local_size"], row["local_mtime_ns"])
 
-    # Seconds spent waiting for the Vault row and writing batches (#707); the
-    # rest of the elapsed time is the walk itself.
+    # Seconds spent saving the journal (#930), waiting for the Vault row and
+    # writing batches (#707); the rest of the elapsed time is the walk itself.
     traversal = {
         "seen": 0, "started": time.monotonic(), "reported": 0.0,
-        "batches": 0, "lock_wait": 0.0, "write": 0.0, "probe": 0.0,
+        "batches": 0, "journal": 0.0, "lock_wait": 0.0, "write": 0.0, "probe": 0.0,
     }
 
     def report_traversal(*, force: bool = False) -> None:
@@ -620,12 +626,14 @@ def _scan_tree(
             elapsed = time.monotonic() - traversal["started"]
             _traversal_logger.info(
                 "Vault %s: traversal saw %d files in %.1f s (%.0f files/min); "
-                "%d batches, Vault row wait %.1f s, batch writes %.1f s, walk %.1f s "
-                "(file checks %.1f s)",
+                "%d batches, journal lookups %.1f s, Vault row wait %.1f s, "
+                "batch writes %.1f s, walk %.1f s (file checks %.1f s)",
                 vault_id, traversal["seen"], elapsed,
                 traversal["seen"] * 60 / elapsed if elapsed > 0 else 0.0,
-                traversal["batches"], traversal["lock_wait"], traversal["write"],
-                max(0.0, elapsed - traversal["lock_wait"] - traversal["write"]),
+                traversal["batches"], traversal["journal"],
+                traversal["lock_wait"], traversal["write"],
+                max(0.0, elapsed - traversal["journal"] - traversal["lock_wait"]
+                    - traversal["write"]),
                 traversal["probe"],
             )
 
@@ -1192,6 +1200,56 @@ def _cloud_scan_still_current(vault: dict[str, Any], scan_id: str) -> bool:
     return status.get("scan_id") == scan_id
 
 
+_prepared_listings = cloud_listing.PreparedListings()
+
+
+def _prepare_cloud_listing(vault: dict[str, Any]) -> None:
+    """Read the Vault's cloud listing now, for the full scan that is about to be due.
+
+    On its own thread, awaited by the shutdown drain like the paired scans.
+    Whatever goes wrong here is not reported: the scan then lists by itself and
+    says what is wrong.
+    """
+    listed_vault = dict(vault)
+
+    def submit() -> Future[cloud_listing.CloudListing]:
+        with _watcher_scan_pool_lock:
+            shutdown_state.checkpoint()
+            pool = ThreadPoolExecutor(
+                max_workers=1, thread_name_prefix=f"cloud-listing-{int(vault['id'])}")
+            future = pool.submit(_read_prepared_listing, listed_vault)
+            pool.shutdown(wait=False)
+            _watcher_scan_futures.add(future)
+        future.add_done_callback(_forget_watcher_scan_future)
+        return future
+
+    try:
+        _prepared_listings.prepare(int(vault["id"]), submit)
+    except WorkerStopping:
+        pass
+
+
+def _read_prepared_listing(vault: dict[str, Any]) -> cloud_listing.CloudListing:
+    validate_cloud_vault(vault)
+    return cloud_listing.read(s3_client(), vault, checkpoint=shutdown_state.checkpoint)
+
+
+def _take_prepared_listing(vault: dict[str, Any]) -> cloud_listing.CloudListing | None:
+    future = _prepared_listings.take(int(vault["id"]))
+    if future is None:
+        return None
+    try:
+        listing = future.result()
+    except WorkerStopping:
+        raise
+    except Exception as exc:
+        logging.getLogger("uvicorn.error").info(
+            "Vault %s: the cloud listing read ahead failed (%s); it is read again",
+            vault["id"], exc)
+        return None
+    return listing if listing.usable_for(vault) else None
+
+
 def scan_cloud(
     vault: dict[str, Any], scan_id: str, *, reconnect: bool = False,
     report: dict[str, int] | None = None,
@@ -1213,49 +1271,26 @@ def scan_cloud(
       a Vault with a Retention Lock, adopts the superseded locked versions
       as Retained Versions (#749).
 
-    Provider listings stay outside write transactions. Returns the number of
+    The check after a start reads the listing while the watcher registers
+    (``_prepare_cloud_listing``); it is applied here all the same. Provider
+    listings stay outside write transactions. Returns the number of
     known versions the listing showed.
     """
     validate_cloud_vault(vault)
-    client = s3_client()
-    paginator = client.get_paginator("list_object_versions")
-    # The target's prefix: empty in a Vault Bucket, vaults/<uuid>/ in a shared one.
-    prefix = vault_object_prefix(vault)
-    kwargs: dict[str, Any] = {"Bucket": vault["s3_bucket"], "Prefix": prefix}
-    listed: list[tuple[str, str, str]] = []
-    latest: dict[str, dict[str, Any]] = {}
-    markers = 0
-    invalid_keys = False
-    # The whole listing, kept only to adopt orphaned Retained Versions after a
-    # metadata restore of a Vault with a Retention Lock (#749).
-    adopt = reconnect and bool(vault.get("s3_retention_lock_days"))
-    entries: list[dict[str, Any]] = []
-    marker_keys: set[str] = set()
-    for page in paginator.paginate(**kwargs):
-        shutdown_state.checkpoint()
-        for item in page.get("Versions", []):
-            object_key = str(item["Key"])
-            if object_key_to_path(object_key, prefix) is None:
-                # Directory marker objects contain no file content. Any other
-                # unrecognised key prevents the missing transition.
-                if not object_key.endswith("/"):
-                    invalid_keys = True
-                continue
-            listed.append((
-                object_key, str(item["VersionId"]),
-                str(item.get("StorageClass") or "STANDARD"),
-            ))
-            if reconnect:
-                _note_latest_listed_version(latest, item)
-            if adopt:
-                entries.append(item)
-        markers += len(page.get("DeleteMarkers", []))
-        if adopt:
-            marker_keys.update(str(marker["Key"]) for marker in page.get("DeleteMarkers", []))
-        if reconnect:
-            for marker in page.get("DeleteMarkers", []):
-                _note_latest_listed_version(latest, {**marker, "_delete_marker": True})
-    if reconnect and invalid_keys:
+    listing = None if reconnect else _take_prepared_listing(vault)
+    # A listing read ahead proves what was true when it began, not now: any
+    # later observation of a version wins over it (#930).
+    prepared = listing is not None
+    if listing is None:
+        listing = cloud_listing.read(
+            s3_client(), vault, checkpoint=shutdown_state.checkpoint, latest=reconnect,
+            # The whole listing, kept only to adopt orphaned Retained Versions
+            # after a metadata restore of a Vault with a Retention Lock (#749).
+            entries=reconnect and bool(vault.get("s3_retention_lock_days")),
+        )
+    proof_at = listing.proof_at if prepared else scan_id
+    listed = listing.versions
+    if reconnect and listing.unrecognized_keys:
         raise RuntimeError("Cloud listing is ambiguous; reconnect remains suspended")
 
     count = 0
@@ -1265,63 +1300,37 @@ def scan_cloud(
             return count
         batch = listed[offset : offset + CLOUD_SCAN_WRITE_BATCH_SIZE]
         with db() as connection:
-            # The listed storage class of an exact known version is
-            # observation of that version, like its availability. Its Class
-            # Entry moves to now only when the class changed (#731).
-            from .services.minimum_storage import observed_since_sql
-
-            since = observed_since_sql(
-                old_class="av.storage_class", new_class="item.storage_class",
-                old_since="av.storage_class_since", observed_at="now()",
-                created_at="av.created_at", size="av.size", plan="v.storage_plan")
-            known = connection.execute(
-                f"""
-                UPDATE archive_versions av
-                SET storage_class = item.storage_class,
-                    storage_class_since = {since}
-                FROM unnest(%s::text[], %s::text[], %s::text[])
-                     AS item(object_key, version_id, storage_class),
-                     files f, vaults v
-                WHERE av.object_key = item.object_key
-                  AND av.provider_version_id = item.version_id
-                  AND f.id = av.file_id AND f.vault_id = %s AND v.id = f.vault_id
-                RETURNING av.id
-                """,
-                (
-                    [entry[0] for entry in batch], [entry[1] for entry in batch],
-                    [entry[2] for entry in batch], int(vault["id"]),
-                ),
-            ).fetchall()
-            ArchiveVersions(connection).mark_archive_versions_listed(
-                [str(row["id"]) for row in known], scan_id=scan_id,
+            known = ArchiveVersions(connection).observe_listed_versions(
+                int(vault["id"]), batch, scan_id=proof_at, keep_newer=prepared,
             )
-        count += len(known)
+        count += known
     if report is not None:
         report.update(
             listed_versions=len(listed),
             known_versions=count,
             unknown_versions=len(listed) - count,
-            delete_markers=markers,
-            unrecognized_keys=int(invalid_keys),
+            delete_markers=listing.delete_markers,
+            unrecognized_keys=int(listing.unrecognized_keys),
         )
     # A metadata restore is reconciled before the missing transition: a
     # version the cloud replaced after the backup is superseded, not lost.
     restoring = (
-        _reconcile_restored_cloud(vault, scan_id, latest, prefix=prefix,
-                                  entries=entries, marker_keys=marker_keys)
+        _reconcile_restored_cloud(vault, scan_id, listing.latest, prefix=listing.prefix,
+                                  entries=listing.entries, marker_keys=listing.marker_keys)
         if reconnect else False
     )
     # An unrecognised key or a truncated listing is not evidence that
     # prior catalog rows disappeared. Fail closed by retaining availability.
-    if not invalid_keys and _cloud_scan_still_current(vault, scan_id):
+    if not listing.unrecognized_keys and _cloud_scan_still_current(vault, scan_id):
         with db() as connection:
             newly_missing = ArchiveVersions(
                 connection
             ).mark_unseen_archive_versions_missing(
                 vault_id=vault["id"],
-                scan_id=scan_id,
-                scan_started_at=scan_id,
+                scan_id=proof_at,
+                scan_started_at=proof_at,
                 superseded=not restoring,
+                keep_newer=prepared,
             )
             from .services.catalog_incidents import remember_missing_archives
 
@@ -1329,27 +1338,11 @@ def scan_cloud(
                 connection,
                 newly_missing,
                 reason="cloud_scan_unseen",
-                observed_at=scan_id,
+                observed_at=proof_at,
             )
     if reconnect:
         _verify_reconnected_cloud(vault, scan_id)
     return count
-
-
-def _note_latest_listed_version(latest: dict[str, dict[str, Any]], item: dict[str, Any]) -> None:
-    """Keep the newest listed entry per key (``IsLatest``, else LastModified)."""
-    key = str(item["Key"])
-    seen = latest.get(key)
-    if item.get("IsLatest") is True:
-        latest[key] = item
-        return
-    if seen is not None and seen.get("IsLatest") is True:
-        return
-    if seen is None or (
-        item.get("LastModified") is not None
-        and (seen.get("LastModified") is None or item["LastModified"] > seen["LastModified"])
-    ):
-        latest[key] = item
 
 
 def _reconcile_restored_cloud(
@@ -6749,6 +6742,20 @@ class _WatcherHost:
 
     def observe(self, *paths: Path, **options: Any) -> Any:
         return awatch(*paths, **options)
+
+    def known_folders(self, vault_id: int) -> list[str]:
+        with db() as connection:
+            rows = connection.execute(
+                "SELECT path FROM directory_aggregates WHERE vault_id=%s AND path<>''",
+                (vault_id,),
+            ).fetchall()
+        return [row["path"] for row in rows]
+
+    def spare_observers(self, wanted: int) -> int:
+        return spare_observers(wanted)
+
+    def prepare_reconcile(self, vault: dict[str, Any]) -> None:
+        _prepare_cloud_listing(vault)
 
     def enabled_vaults(self) -> list[dict[str, Any]]:
         return _enabled_vaults()

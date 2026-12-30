@@ -301,6 +301,7 @@ class WatcherRecoveryTests(DatabaseCase):
             with ExitStack() as stack:
                 stack.enter_context(patch("app.storage.db", side_effect=self.database.connect))
                 stack.enter_context(patch("app.storage.awatch", side_effect=quiet_watch))
+                stack.enter_context(patch("app.storage._prepare_cloud_listing"))
                 stack.enter_context(patch("app.storage.asyncio.to_thread", side_effect=direct))
                 stack.enter_context(patch("app.storage.source_layout.vault_local_access",
                                           return_value=SimpleNamespace(local_operations_allowed=True)))
@@ -347,6 +348,7 @@ class WatcherRecoveryTests(DatabaseCase):
             with ExitStack() as stack:
                 stack.enter_context(patch("app.storage.db", side_effect=self.database.connect))
                 stack.enter_context(patch("app.storage.awatch", side_effect=watch_with_change))
+                stack.enter_context(patch("app.storage._prepare_cloud_listing"))
                 stack.enter_context(patch("app.storage.asyncio.to_thread", side_effect=direct))
                 stack.enter_context(patch("app.storage.apply_filesystem_changes", side_effect=failing_apply))
                 stack.enter_context(patch("app.storage.source_layout.vault_local_access",

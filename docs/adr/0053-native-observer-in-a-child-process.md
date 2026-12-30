@@ -73,6 +73,8 @@ same tree takes 1.2 s with a 0.2 s stall.
 
 - One extra process per observer (two per Vault during a handoff, about 24 MB
   each). Registration of several Vaults now runs in parallel.
+  _Amended by #930_ ([ADR-0063](0063-a-full-scan-costs-what-changed.md)): a
+  large Vault divides its folders over up to four observers.
 - Each iteration costs a pipe round trip; with `rust_timeout=1000` that is
   negligible.
 - `watch_process` imports watchfiles' private `_default_*` helpers to keep

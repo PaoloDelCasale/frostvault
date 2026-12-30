@@ -108,6 +108,11 @@ Vault `unconfirmed` and its notifications open until a scan happens to run.
    gap scan; that path is walked in both cases. Only a path that fails this way
    `WATCHER_VANISHED_MAX_RETRIES` (5) times in a row stops the watcher as before.
 
+   _Amended by #930_
+   ([ADR-0063](0063-a-full-scan-costs-what-changed.md)): the cloud listing of
+   the paired scan is read while the watches register. The scan still starts
+   after the barrier, and dates what the listing proves when its reading began.
+
 ## Consequences
 
 - Each application start scans every enabled Vault once (local walk, cloud

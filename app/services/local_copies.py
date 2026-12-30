@@ -44,10 +44,10 @@ from .catalog_shared import (
     sha256_digest,
 )
 from .directory_aggregates import (
+    mark_changed_paths,
     mark_directory_dirty,
     mark_path_dirty,
     mark_paths_dirty,
-    request_vault_rebuild,
 )
 from .file_renames import awaiting_rename_analysis_sql
 from .protection_states import PROTECTED_SQL
@@ -144,8 +144,10 @@ class LocalCopies:
         """Observe many Local Copies in a constant number of statements.
 
         Semantically identical to :meth:`observe_local_copy` per entry: one
-        Vault lock touch, one bulk upsert, one consent revocation and one
-        dirty-ancestor write. A repeated path keeps its last observation.
+        Vault lock touch, one bulk upsert, one consent revocation and at most
+        one dirty-ancestor write: a file observed unchanged (its generation
+        stays) alters nothing its folders' rollups read, so it marks none
+        (#930). A repeated path keeps its last observation.
         Returns ``{path: file_id}``.
         """
         if not entries:
@@ -205,6 +207,10 @@ class LocalCopies:
         vault_lock_touch(self.connection, vault_id)
         rows = self.connection.execute(
             f"""
+            WITH before AS (
+                SELECT path, generation FROM files
+                WHERE vault_id=%s AND path = ANY(%s::text[])
+            ), written AS (
             INSERT INTO files AS f (
                 vault_id, path, path_since, local_presence, local_file_type,
                 local_size, local_mtime_ns, local_seen_at, local_observed_at,
@@ -251,9 +257,14 @@ class LocalCopies:
                 local_recovered_at = COALESCE(EXCLUDED.local_recovered_at, f.local_recovered_at),
                 -- A Local Copy observed again ends a Local Release (ADR-0058).
                 local_released_at = NULL
-            RETURNING f.path, f.id
+            RETURNING f.path, f.id, f.generation
+            )
+            SELECT written.path, written.id,
+                   before.generation IS DISTINCT FROM written.generation AS changed
+            FROM written LEFT JOIN before USING (path)
             """,
             (
+                vault_id, paths,
                 vault_id, recovered,
                 paths, presences, types, sizes, mtimes, observed, seen_values,
                 sorted(set(invalidate_paths)), sorted(set(invalidate_paths)),
@@ -278,7 +289,9 @@ class LocalCopies:
             self.connection, vault_id, list(file_ids.values()), max(observed),
             reason="Cancelled: the Local Copy reappeared", observed=True,
         )
-        mark_paths_dirty(self.connection, vault_id, paths)
+        mark_paths_dirty(
+            self.connection, vault_id, [row["path"] for row in rows if row["changed"]],
+        )
         return {path: file_ids[path] for path in paths}
 
     def mark_local_copy_missing(
@@ -630,7 +643,7 @@ class LocalCopies:
         outside, outside_params = (
             excluded_folders.not_inside_sql("path") if excluded_folders else ("TRUE", [])
         )
-        self.connection.execute(
+        rows = self.connection.execute(
             f"""
             UPDATE files
             SET local_presence='missing', local_observed_at=%s,
@@ -640,13 +653,14 @@ class LocalCopies:
               AND local_seen_at IS DISTINCT FROM %s
               AND (%s::timestamptz IS NULL OR local_observed_at <= %s::timestamptz)
               AND {outside}
+            RETURNING path
             """,
             (
                 required_timestamp(observed_at), vault_id,
                 required_timestamp(seen_at), started, started, *outside_params,
             ),
-        )
-        request_vault_rebuild(self.connection, vault_id)
+        ).fetchall()
+        mark_changed_paths(self.connection, vault_id, [row["path"] for row in rows])
 
     def mark_local_path_missing(
         self, *, vault_id: int, path: str, observed_at: Any, excluded_folders: Any = None,
