@@ -40,6 +40,9 @@ class Settings:
     # Optional PostgreSQL libpq DSN/URI; empty uses the PG* environment.
     # This can contain credentials and must never enter config snapshots/logs.
     database_dsn: str = os.getenv("DATABASE_URL", "")
+    # Written into the image by the release build (publish-image.yml), never
+    # configured: empty for any other build.
+    app_version: str = os.getenv("FROSTVAULT_VERSION", "")
     session_cookie_name: str = os.getenv("SESSION_COOKIE_NAME", "frostvault_session")
     csrf_cookie_name: str = os.getenv("CSRF_COOKIE_NAME", "frostvault_csrf")
     session_idle_seconds: int = max(

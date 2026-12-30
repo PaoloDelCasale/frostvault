@@ -792,6 +792,13 @@ class ContainerPublishContractTests(unittest.TestCase):
         self.assertIn('tags+=("${IMAGE}:${version}" "${IMAGE}:latest")', text)
         self.assertNotIn('refs/heads/main")\n            tags+=("${IMAGE}:latest")', text)
         self.assertIn('docker pull "${IMAGE}:${PROMOTE_TAG}"', text)
+        # A release image knows its version; a build of main has none (#924).
+        build = next(step["run"] for step in workflow["jobs"]["publish"]["steps"]
+                     if "docker build" in step.get("run", ""))
+        self.assertLess(build.index('version=""'), build.index('version="${REF_NAME#v}"'))
+        self.assertIn('--build-arg "FROSTVAULT_VERSION=${version}"', build)
+        self.assertIn("ENV FROSTVAULT_VERSION=$FROSTVAULT_VERSION",
+                      (ROOT / "Dockerfile").read_text(encoding="utf-8"))
         self.assertIn('pushed_digest" != "$source_digest', text)
         # Repo Actions allowlist blocks docker/* marketplace actions.
         self.assertNotRegex(text, r"(?m)^\s*uses:\s*docker/")

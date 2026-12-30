@@ -9,9 +9,12 @@ RUN npm run build:ci
 # Pin the official multi-platform index; Dependabot maintains tag + digest.
 FROM python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
+# Unraid reads its icon label from the image too, so every installation gets the
+# icon without a change to its Compose file, where the same label overrides it.
 LABEL org.opencontainers.image.title="FrostVault" \
       org.opencontainers.image.description="Self-hosted S3 archival and recovery" \
-      org.opencontainers.image.licenses="Apache-2.0"
+      org.opencontainers.image.licenses="Apache-2.0" \
+      net.unraid.docker.icon="https://raw.githubusercontent.com/PaoloDelCasale/frostvault/main/docs/images/icon-512.png"
 
 # postgresql-client-16: pg_dump/pg_restore/createdb/dropdb/psql for metadata backups
 # against the supported PostgreSQL 16 server (issue #7). PGDG pins major 16 even when
@@ -75,6 +78,13 @@ ENV PYTHONUNBUFFERED=1 \
     PGID=100 \
     FRONTEND_DIST_DIR=/app/frontend/dist
 EXPOSE 8080
+
+# The release in use, given only by the release build (publish-image.yml). Any
+# other build has none and never looks for a newer one. Kept after the slow
+# layers: a new value rebuilds nothing above.
+ARG FROSTVAULT_VERSION=""
+ENV FROSTVAULT_VERSION=$FROSTVAULT_VERSION
+LABEL org.opencontainers.image.version=$FROSTVAULT_VERSION
 
 # Inherited by both Compose templates. Send an authorized Host to the real
 # dependency/worker readiness route; never relax Host validation for loopback.

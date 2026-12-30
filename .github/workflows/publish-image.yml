@@ -132,6 +132,7 @@ jobs:
           fi
           sha_tag="sha-${SHA_SHORT:0:7}"
           tags=("${IMAGE}:${sha_tag}")
+          version=""
 
           if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             version="${REF_NAME#v}"
@@ -146,7 +147,7 @@ jobs:
             tag_args+=(-t "$tag")
           done
 
-          docker build "${tag_args[@]}" .
+          docker build --build-arg "FROSTVAULT_VERSION=${version}" "${tag_args[@]}" .
           for tag in "${tags[@]}"; do
             docker push "$tag"
           done

@@ -24,6 +24,8 @@ export {
   fetchBillingExport,
   fetchDisplayCurrency,
   updateDisplayCurrency,
+  fetchVersion,
+  updateReleaseCheck,
   fetchI18nCatalog,
   fetchLoginOptions,
   fetchMe,
