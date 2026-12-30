@@ -28,7 +28,7 @@ from .services.upload_snapshot import PartDigests, prepare_upload_snapshot, vali
 from watchfiles import Change
 
 # The native observer runs in a child process with its own GIL (ADR-0053).
-from .services.watch_process import awatch, spare_observers
+from .services.watch_process import awatch, registered_folders, spare_observers
 
 from .config import is_placeholder, settings
 from .services.archive_versions import ArchiveVersions
@@ -41,6 +41,7 @@ from .services.restore_ghosts import retire_absent_restore_ghosts
 from .services import vault_relocation
 from .services import watch_plan
 from .services import source_devices
+from .services import scan_progress
 from .services import throughput
 from .services import excluded_folders as excluded_folder_rules
 from .services import write_access
@@ -560,6 +561,9 @@ def _scan_tree(
             traversal_lock_wait_seconds=round(traversal["lock_wait"], 1),
             traversal_write_seconds=round(traversal["write"], 1),
             traversal_probe_seconds=round(traversal["probe"], 1),
+        )
+        scan_progress.advance(
+            vault_id, scan_progress.TRAVERSAL, done=traversal["seen"], total=expected_files,
         )
 
     def observe(walk: PinnedTree) -> None:
@@ -1203,6 +1207,72 @@ def _cloud_scan_still_current(vault: dict[str, Any], scan_id: str) -> bool:
 _prepared_listings = cloud_listing.PreparedListings()
 
 
+def _begin_registration_progress(vault: dict[str, Any]) -> None:
+    """Show the check of a Vault from the registration of its watches (#930)."""
+    vault_id = int(vault["id"])
+    root = Path(vault["source_root"]).resolve()
+    try:
+        with db() as connection:
+            expected = scan_progress.previous_durations(
+                connection, vault_id, after_registration=True)
+            folders = int(connection.execute(
+                "SELECT count(*) AS n FROM directory_aggregates WHERE vault_id=%s", (vault_id,),
+            ).fetchone()["n"])
+    except Exception:
+        # Only the bar needs them: without a total it has no percentage.
+        logging.getLogger("uvicorn.error").warning(
+            "Vault %s: no data for the scan's progress", vault_id, exc_info=True)
+        expected, folders = {}, 0
+    scan_progress.begin_registration(
+        vault_id, expected, folders=folders + 1 if folders else 0,
+        count=lambda: registered_folders(root),
+    )
+
+
+def _begin_scan_progress(vault_id: int, *, reconnect: bool) -> None:
+    try:
+        with db() as connection:
+            expected = scan_progress.previous_durations(
+                connection, vault_id, after_registration=False)
+    except Exception:
+        expected = {}
+    # A Reconnect reads the cloud first.
+    scan_progress.begin_scan(
+        vault_id, expected, first=scan_progress.CLOUD if reconnect else scan_progress.TRAVERSAL)
+
+
+def _finish_scan_progress(vault_id: int, result: Mapping[str, int]) -> None:
+    """The bar goes away with the scan; one that succeeded leaves its durations."""
+    finished = scan_progress.finish(vault_id)
+    if finished is None or not (
+        int(result.get("local", -1)) >= 0 and int(result.get("cloud", -1)) >= 0
+        and not any(result.get(key) for key in ("stopped", "local_skipped", "local_incomplete"))
+    ):
+        return
+    try:
+        with db() as connection:
+            scan_progress.remember_durations(connection, vault_id, finished)
+    except Exception:
+        logging.getLogger("uvicorn.error").warning(
+            "Vault %s: the scan's durations were not kept", vault_id, exc_info=True)
+
+
+# The share of the cloud step that is reading the listing; the rest writes it.
+_CLOUD_LISTING_SHARE = 0.9
+_CLOUD_PROGRESS_SECONDS = 2.0
+
+
+def _cloud_progress(vault_id: int, known: int, *, written: float = 0.0) -> None:
+    seen = scan_progress.listed(vault_id)
+    read = 1.0 if written else min(1.0, seen / known) if known else 0.0
+    scan_progress.advance(
+        vault_id, scan_progress.CLOUD, done=min(seen, known) if known else seen,
+        total=known or None,
+        fraction=(_CLOUD_LISTING_SHARE * read + (1 - _CLOUD_LISTING_SHARE) * written
+                  if known else None),
+    )
+
+
 def _prepare_cloud_listing(vault: dict[str, Any]) -> None:
     """Read the Vault's cloud listing now, for the full scan that is about to be due.
 
@@ -1231,14 +1301,21 @@ def _prepare_cloud_listing(vault: dict[str, Any]) -> None:
 
 def _read_prepared_listing(vault: dict[str, Any]) -> cloud_listing.CloudListing:
     validate_cloud_vault(vault)
-    return cloud_listing.read(s3_client(), vault, checkpoint=shutdown_state.checkpoint)
+    return cloud_listing.read(
+        s3_client(), vault, checkpoint=shutdown_state.checkpoint,
+        on_page=partial(scan_progress.note_listed, int(vault["id"])))
 
 
-def _take_prepared_listing(vault: dict[str, Any]) -> cloud_listing.CloudListing | None:
+def _take_prepared_listing(
+    vault: dict[str, Any], *, waiting: Callable[[], None],
+) -> cloud_listing.CloudListing | None:
+    """The listing read ahead, if it can be used; ``waiting`` while it goes on."""
     future = _prepared_listings.take(int(vault["id"]))
     if future is None:
         return None
     try:
+        while not wait_for_futures((future,), timeout=_CLOUD_PROGRESS_SECONDS).done:
+            waiting()
         listing = future.result()
     except WorkerStopping:
         raise
@@ -1277,7 +1354,19 @@ def scan_cloud(
     known versions the listing showed.
     """
     validate_cloud_vault(vault)
-    listing = None if reconnect else _take_prepared_listing(vault)
+    vault_id = int(vault["id"])
+    with db() as connection:
+        catalogued = int(connection.execute(
+            "SELECT count(*) AS n FROM archive_versions av JOIN files f ON f.id = av.file_id"
+            " WHERE f.vault_id=%s", (vault_id,),
+        ).fetchone()["n"])
+
+    def seen(versions: int) -> None:
+        scan_progress.note_listed(vault_id, versions)
+        _cloud_progress(vault_id, catalogued)
+
+    listing = None if reconnect else _take_prepared_listing(
+        vault, waiting=lambda: _cloud_progress(vault_id, catalogued))
     # A listing read ahead proves what was true when it began, not now: any
     # later observation of a version wins over it (#930).
     prepared = listing is not None
@@ -1287,6 +1376,7 @@ def scan_cloud(
             # The whole listing, kept only to adopt orphaned Retained Versions
             # after a metadata restore of a Vault with a Retention Lock (#749).
             entries=reconnect and bool(vault.get("s3_retention_lock_days")),
+            on_page=seen,
         )
     proof_at = listing.proof_at if prepared else scan_id
     listed = listing.versions
@@ -1304,6 +1394,7 @@ def scan_cloud(
                 int(vault["id"]), batch, scan_id=proof_at, keep_newer=prepared,
             )
         count += known
+        _cloud_progress(vault_id, catalogued, written=(offset + len(batch)) / len(listed))
     if report is not None:
         report.update(
             listed_versions=len(listed),
@@ -1895,6 +1986,11 @@ def _fingerprint_scanned_local_copies(
         verify_bytes_total=sum(int(row.get("size") or 0) for row in rows),
         verify_bytes_done=0, verify_bytes_read=0,
     )
+    total_bytes = sum(int(row.get("size") or 0) for row in rows)
+    if rows:
+        scan_progress.enter(
+            vault_id, scan_progress.VERIFICATION, files=len(rows), size=total_bytes)
+        scan_progress.advance(vault_id, scan_progress.VERIFICATION, done=0, total=len(rows))
 
     def read(size: int) -> None:
         # Bytes read so far, partial files included, from the hashing
@@ -1911,6 +2007,10 @@ def _fingerprint_scanned_local_copies(
         _scan_progress(
             vault_id, scan_id,
             verify_files_done=done["files"], verify_bytes_done=done["bytes"],
+        )
+        scan_progress.advance(
+            vault_id, scan_progress.VERIFICATION, done=done["files"], total=len(rows),
+            fraction=done["bytes"] / total_bytes if total_bytes else None,
         )
 
     hashed = 0
@@ -2489,6 +2589,7 @@ def _scan_vault(vault: dict[str, Any], *,
     if running:
         lock.release()
         return {"already_running": 1}
+    result: dict[str, int] = {}
     try:
         if _on_start is not None:
             _on_start()
@@ -2525,8 +2626,8 @@ def _scan_vault(vault: dict[str, Any], *,
                 scanning=True, last_error=None, scan_id=scan_id,
                 scan_phase="traversal", **_NO_VERIFICATION_PROGRESS,
             )
-        result: dict[str, int] = {}
         reconnect = vault.get("lifecycle") == "reconnect_required"
+        _begin_scan_progress(vault_id, reconnect=reconnect)
         cloud_report: dict[str, int] = {}
         if reconnect:
             try:
@@ -2546,6 +2647,7 @@ def _scan_vault(vault: dict[str, Any], *,
                 _record_scan_component_health(vault_id, "cloud", ok=False, error=status["last_error"],
                                               notify_problem=not isinstance(exc, cloud_preflight_gate.CloudPreflightBlocked))
                 return {"cloud": -1, "reconnect_suspended": 1}
+            scan_progress.enter(vault_id, scan_progress.TRAVERSAL)
         local_scan_identity_valid = True
         access = source_layout.vault_local_access(vault["source_root"])
         if access.local_operations_allowed or access.volume_health == "scan_required":
@@ -2617,13 +2719,16 @@ def _scan_vault(vault: dict[str, Any], *,
         if shutdown_state.requested:
             # The local scan completed; the cloud and policy phases wait for
             # the scan of the next start (#696).
-            return {**result, "stopped": 1}
+            result["stopped"] = 1
+            return result
         if local_scan_identity_valid:
             try:
                 if not reconnect:
+                    scan_progress.enter(vault_id, scan_progress.CLOUD)
                     result["cloud"] = scan_cloud(vault, scan_id, report=cloud_report)
             except WorkerStopping:
-                return {**result, "stopped": 1}
+                result["stopped"] = 1
+                return result
             except cloud_preflight_gate.CloudPreflightBusy:
                 # The readiness probe is running in another process (#777): no
                 # S3 failure, so the last recorded cloud health stays as it was.
@@ -2640,6 +2745,7 @@ def _scan_vault(vault: dict[str, Any], *,
                 _record_scan_component_health(
                     vault_id, "cloud", ok=True, verified=True, extra=cloud_report or None,
                 )
+            scan_progress.enter(vault_id, scan_progress.CLOSING)
             try:
                 validate_cloud_vault(vault)
                 with db() as connection:
@@ -2712,6 +2818,7 @@ def _scan_vault(vault: dict[str, Any], *,
     finally:
         with status_lock:
             status.update(scanning=False, scan_phase=None, **_NO_VERIFICATION_PROGRESS)
+        _finish_scan_progress(vault_id, result)
         lock.release()
 
 
@@ -6670,6 +6777,7 @@ async def _reconcile_vault_after_watcher(vault: dict[str, Any]) -> _WatcherScanO
     Registration happens first, so anything that arrives during the scan is
     seen by the watcher and anything older is seen by the scan.
     """
+    scan_progress.registered(int(vault["id"]))
     try:
         result = await asyncio.wrap_future(_submit_watcher_scan(vault))
         if result.get("already_running"):
@@ -6755,7 +6863,11 @@ class _WatcherHost:
         return spare_observers(wanted)
 
     def prepare_reconcile(self, vault: dict[str, Any]) -> None:
+        _begin_registration_progress(vault)
         _prepare_cloud_listing(vault)
+
+    def abandon_reconcile(self, vault_id: int) -> None:
+        scan_progress.abandon_registration(vault_id)
 
     def enabled_vaults(self) -> list[dict[str, Any]]:
         return _enabled_vaults()

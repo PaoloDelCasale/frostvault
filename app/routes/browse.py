@@ -478,12 +478,35 @@ class SourceDeviceReads(ResponseModel):
     bytes_per_second: int | None = Field(description="Bytes read from this device per second over the last 20 s, by scan verification and uploads (#766); null while unmeasured.")
 
 
+class ScanProgressStep(ResponseModel):
+    """One step of the running scan, as a part of its bar."""
+
+    step: str
+    share: float = Field(description="Percent of the whole bar this step takes.")
+    filled: float = Field(description="Percent of this step that is done.")
+
+
+class ScanProgress(ResponseModel):
+    """The bar of the running Full Scan, from the registration of the watches (#930)."""
+
+    step: str = Field(description="registration, traversal, verification, cloud or closing.")
+    done: int | None = Field(description="Folders, files or cloud versions done in this step.")
+    total: int | None = Field(description="How many are expected; null when unknown.")
+    percent: float | None = Field(
+        description="Of the whole scan; it never decreases. Null without a previous scan or a total.")
+    remaining_seconds: float | None = Field(
+        description="Estimated; null with no percentage and while fingerprints are read.")
+    steps: list[ScanProgressStep] = Field(description="The bar in order; empty with no percentage.")
+
+
 class VaultRuntimeStatus(ResponseModel):
     # Open: the scan, the component health and the audit add their own fields.
     model_config = ConfigDict(extra="allow")
     last_error: str | None | MISSING = MISSING
     scanning: bool | MISSING = MISSING
     scan_phase: str | None | MISSING = MISSING
+    scan_progress: ScanProgress | None | MISSING = Field(
+        default=MISSING, description="Null when no scan of the Vault is running.")
     verify_files_total: float | None | MISSING = MISSING
     verify_files_done: float | None | MISSING = MISSING
     verify_bytes_total: float | None | MISSING = MISSING

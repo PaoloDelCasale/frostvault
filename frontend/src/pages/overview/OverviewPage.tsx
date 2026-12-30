@@ -2,11 +2,12 @@ import { useMemo, useState, type ReactNode } from "react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Archive, CircleAlert, Clock, Coins, Hourglass, Plus, ShieldCheck } from "lucide-react";
 
-import { apiQueryKeys, fetchBillingExport, fetchGeneralVaults, vaultApi, type GeneralVault, type GeneralOverview, type StatsResponse, type VaultCreationCancelled, type VaultListItem } from "@/api";
+import { apiQueryKeys, fetchBillingExport, fetchGeneralVaults, statsRefreshMs, vaultApi, type GeneralVault, type GeneralOverview, type ScanProgress, type StatsResponse, type VaultCreationCancelled, type VaultListItem } from "@/api";
 import { MoreDetails } from "@/components/MoreDetails";
 import { ProblemCount } from "@/components/ProblemCount";
 import { VaultStateBadge } from "@/components/VaultStateBadge";
 import { vaultState } from "@/lib/vaultState";
+import { ScanBar } from "@/components/ScanBar";
 import { StopProtectionDialog } from "@/components/StopProtectionDialog";
 import { VaultDeletionDialog } from "@/components/VaultDeletionDialog";
 import { VaultCreationCancel } from "@/components/VaultCreationCancel";
@@ -14,6 +15,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/lib/errorMessage";
 import { cancelledMessage, minutesLeft } from "@/lib/vaultBucket";
+import { scanPercent } from "@/lib/scanProgress";
 import { cn } from "@/lib/utils";
 import { formatBytes, formatMonth } from "@/lib/format";
 import { useMoney } from "@/money";
@@ -36,6 +38,8 @@ type Row = {
   cost: number | null; problems: number; loaded: boolean; manual: boolean; pending: number;
   /** In the cloud and verified, waiting for a scan to confirm the Local Copy (#711). */
   awaiting: number;
+  /** The bar of the running scan, null when none runs (#930). */
+  scan: ScanProgress | null;
 };
 
 function rowFor(vault: VaultListItem, stats: StatsResponse | undefined, overview: GeneralOverview | undefined): Row {
@@ -55,6 +59,7 @@ function rowFor(vault: VaultListItem, stats: StatsResponse | undefined, overview
     files: Object.entries(states).filter(([name]) => name !== "excluded" && name !== "unsupported").reduce((sum, [, count]) => sum + count, 0),
     local: storage.local_bytes ?? 0, cloud: storage.cloud_bytes ?? 0,
     cost: summary ? summary.monthly_estimate : null, problems: summary?.open_problem_count ?? 0,
+    scan: stats?.runtime?.scan_progress ?? null,
   };
 }
 
@@ -103,7 +108,7 @@ export function OverviewPage({ vaults, overview }: { vaults: VaultListItem[]; ov
   const stats = useQueries({ queries: vaults.map((vault) => ({
     queryKey: apiQueryKeys.vaultStats(vault.id),
     queryFn: () => vaultApi(vault.id).stats(),
-    refetchInterval: STATS_REFRESH_MS,
+    refetchInterval: (query: { state: { data?: StatsResponse } }) => statsRefreshMs(query.state.data),
   })) });
   const number = useMemo(() => new Intl.NumberFormat(locale), [locale]);
   const { money: shown, total, note } = useMoney(locale);
@@ -162,8 +167,16 @@ export function OverviewPage({ vaults, overview }: { vaults: VaultListItem[]; ov
   // The pause action lives on the Vault page (#647); here only its badge.
   const paused = (row: Row) => general.data?.items.find((item) => item.id === row.id)?.paused
     ? <span className="w-fit rounded-full border border-line px-2 py-1 text-xs font-bold" title={t("vault_pause.help")} data-testid="overview-paused">{t("vault_pause.paused")}</span> : null;
+  const scan = (row: Row) => {
+    if (!row.scan) return null;
+    const percent = scanPercent(row.scan);
+    return <span className="mt-1.5 grid max-w-48 gap-0.5" data-testid="overview-scan">
+      <ScanBar thin progress={row.scan} label={t("overview.scan_of", { name: row.name })} t={t} />
+      <span className="text-xs font-normal text-muted">{percent === null ? t("vault.scan.panel_title") : t("overview.scan_percent", { percent })}</span>
+    </span>;
+  };
   const cell = (row: Row, key: SortKey): ReactNode => {
-    if (key === "name") return <a href={vaultFilesUrl(row.id)} className="font-bold text-ink no-underline hover:underline">{row.name}</a>;
+    if (key === "name") return <><a href={vaultFilesUrl(row.id)} className="font-bold text-ink no-underline hover:underline">{row.name}</a>{scan(row)}</>;
     if (key === "state") return <div className="grid justify-items-start gap-2"><VaultStateBadge state={row.state} manual={row.manual} t={t} />{paused(row)}</div>;
     if (!row.loaded && key !== "cost" && key !== "problems") return <span className="text-muted">—</span>;
     if (key === "protected") return <span className="grid justify-items-end gap-1">
@@ -237,7 +250,7 @@ export function OverviewPage({ vaults, overview }: { vaults: VaultListItem[]; ov
         </div>
         <ul className="grid gap-2 @min-[43rem]:hidden" data-testid="overview-cards">{sorted.map((row) => <li key={row.id}>
           <a href={vaultFilesUrl(row.id)} className="grid min-w-0 gap-2 rounded-card border border-line bg-surface p-3 text-ink no-underline">
-            <span className="flex min-w-0 items-start justify-between gap-2"><span className="min-w-0 font-bold break-words">{row.name}</span><span className="grid justify-items-end gap-1"><VaultStateBadge state={row.state} manual={row.manual} t={t} />{paused(row)}</span></span>
+            <span className="flex min-w-0 items-start justify-between gap-2"><span className="min-w-0 flex-1 font-bold break-words">{row.name}{scan(row)}</span><span className="grid justify-items-end gap-1"><VaultStateBadge state={row.state} manual={row.manual} t={t} />{paused(row)}</span></span>
             <span className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
               <span className="text-muted">{t("overview.col_files")}</span><span className="text-right tabular-nums">{cell(row, "protected")}</span>
               <span className="text-muted">{t("overview.col_local")}</span><span className="text-right tabular-nums">{cell(row, "local")}</span>

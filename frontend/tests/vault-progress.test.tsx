@@ -38,6 +38,7 @@ function setup({ paused = false, scanning = true, stopped = null as string | nul
     "GET /api/general/vaults": () => jsonResponse({ items: [] }),
     "GET /api/vaults/3/stats": () => jsonResponse({ states: { pending: 1 }, protection_state: "pending", storage: {}, runtime: {
       scanning, scan_phase: scanning ? "verification" : null,
+      scan_progress: scanning ? { step: "verification", done: 16055, total: 137717, percent: 30, remaining_seconds: null, steps: [] } : null,
       verify_files_total: 137717, verify_files_done: 16055,
       verify_bytes_total: 519.5 * 1024 ** 3, verify_bytes_done: 18.9 * 1024 ** 3,
     } }),
@@ -62,8 +63,9 @@ describe("A Vault's one expected finish and the speeds of its two phases (#755)"
       "Reading from the disk: now 45.0 MB/s · last 5 min average 40.1 MB/s");
     expect(within(panel).getByTestId("sparkline-upload")).toBeInTheDocument();
     expect(within(panel).getByTestId("sparkline-verification")).toBeInTheDocument();
-    // The verification phase no longer carries its own time left.
-    expect(screen.getByTestId("scan-verification")).not.toHaveTextContent(/left/);
+    // The scan's bar does not carry a second time left.
+    expect(screen.getByTestId("scan-step")).toHaveTextContent("Verifying fingerprints · 16,055 of 137,717 files");
+    expect(screen.getByTestId("scan-in-progress")).not.toHaveTextContent(/left/);
   });
 
   it("shows since when the Vault stopped instead of a finish (#759)", async () => {

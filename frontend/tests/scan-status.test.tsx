@@ -1,15 +1,26 @@
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import type { StatsResponse } from "@/api";
 import { ScanStatus } from "@/components/ScanStatus";
 import { formatDayMonth, formatNumber, formatTimeOfDay } from "@/lib/format";
 
 // Echo the key and its params, so the test reads what the component asked for.
 const t = (key: string, params?: Record<string, string | number>) =>
   params ? `${key} ${JSON.stringify(params)}` : key;
-const phase = (name: string) => screen.getByTestId(`scan-phase-${name}`);
+type Progress = NonNullable<StatsResponse["runtime"]["scan_progress"]>;
+const progress = (values: Partial<Progress>): Progress =>
+  ({ step: "traversal", done: null, total: null, percent: null, remaining_seconds: null, steps: [], ...values });
+/** Half way through the folders, after the registration. */
+const HALF = progress({
+  step: "traversal", done: 96000, total: 142000, percent: 53.4, remaining_seconds: 118,
+  steps: [
+    { step: "registration", share: 21, filled: 100 }, { step: "traversal", share: 47, filled: 68 },
+    { step: "cloud", share: 24, filled: 0 }, { step: "closing", share: 8, filled: 0 },
+  ],
+});
 
-describe("ScanStatus (#691, #711)", () => {
+describe("ScanStatus (#691, #711, #930)", () => {
   it("renders nothing for an idle, healthy Vault", () => {
     const { container } = render(<ScanStatus runtime={{ scanning: false, last_error_source: null }} t={t} />);
     expect(container).toBeEmptyDOMElement();
@@ -46,43 +57,74 @@ describe("ScanStatus (#691, #711)", () => {
     expect(screen.getByTestId("scan-queued")).toHaveTextContent("vault.scan.queued_starting");
   });
 
-  it("lists the phases in order with their state (#711)", () => {
-    render(<ScanStatus t={t} runtime={{
-      scanning: true, scan_phase: "verification",
-      verify_files_total: 22425, verify_files_done: 4495,
-      verify_bytes_total: 80 * 1024 ** 3, verify_bytes_done: 20 * 1024 ** 3,
-    }} />);
-    const phases = within(screen.getByTestId("scan-in-progress")).getAllByRole("listitem");
-    expect(phases.map((item) => item.dataset.testid)).toEqual(
-      ["scan-phase-traversal", "scan-phase-verification", "scan-phase-finalization"]);
-    expect(phase("traversal").dataset.state).toBe("done");
-    expect(phase("verification").dataset.state).toBe("running");
-    expect(phase("finalization").dataset.state).toBe("waiting");
+  it("shows one bar divided into the steps, the percentage and the time left (#930)", () => {
+    render(<ScanStatus t={t} runtime={{ scanning: true, scan_progress: HALF }} />);
+    const bar = within(screen.getByTestId("scan-in-progress")).getByRole("progressbar", { name: "vault.scan.panel_title" });
+    expect(bar).toHaveAttribute("aria-valuenow", "53");
+    expect(screen.getByTestId("scan-percent")).toHaveTextContent("53%");
+    const steps = within(bar).getAllByTestId(/^scan-step-/);
+    expect(steps.map((item) => item.dataset.testid)).toEqual(
+      ["scan-step-registration", "scan-step-traversal", "scan-step-cloud", "scan-step-closing"]);
+    // As wide as the time each takes, and only the current one stands out.
+    expect(steps[1].style.flexGrow).toBe("47");
+    expect(steps.filter((item) => item.dataset.current).map((item) => item.dataset.testid)).toEqual(["scan-step-traversal"]);
+    expect(screen.getByTestId("scan-step")).toHaveTextContent(
+      `vault.scan.now_traversal · vault.scan.traversal_detail ${JSON.stringify({ done: formatNumber(96000), total: formatNumber(142000) })}`);
+    expect(screen.getByTestId("scan-remaining")).toHaveTextContent('vault.scan.remaining_minutes {"count":2}');
   });
 
-  it("shows the verification progress by bytes, with a bar", () => {
+  it("shows the registration of the watches before the scan takes the Vault (#930)", () => {
     render(<ScanStatus t={t} runtime={{
-      scanning: true, scan_phase: "verification",
+      scanning: false, scan_queued: true, scan_waiting_for: null, scan_waiting_since: null,
+      scan_progress: progress({ step: "registration", done: 4700, total: 10900, percent: 9, remaining_seconds: 5400 }),
+    }} />);
+    expect(screen.getByTestId("scan-step")).toHaveTextContent(
+      `vault.scan.now_registration · vault.scan.registration_detail ${JSON.stringify({ done: formatNumber(4700), total: formatNumber(10900) })}`);
+    expect(screen.getByTestId("scan-remaining")).toHaveTextContent('vault.scan.remaining_hours {"count":1.5}');
+    // It has begun: not "about to start" as well.
+    expect(screen.queryByTestId("scan-queued")).toBeNull();
+  });
+
+  it("says how many versions the cloud listing has seen (#930)", () => {
+    const { rerender } = render(<ScanStatus t={t} runtime={{
+      scanning: true, scan_progress: progress({ step: "cloud", done: 94000, total: 142000, percent: 84 }),
+    }} />);
+    expect(screen.getByTestId("scan-step")).toHaveTextContent("vault.scan.cloud_detail");
+    // More than the catalog knew: the total no longer says anything.
+    rerender(<ScanStatus t={t} runtime={{
+      scanning: true, scan_progress: progress({ step: "cloud", done: 143000, total: 142000, percent: 92 }),
+    }} />);
+    expect(screen.getByTestId("scan-step")).toHaveTextContent(`vault.scan.cloud_seen ${JSON.stringify({ done: formatNumber(143000) })}`);
+  });
+
+  it("invents no percentage in a first scan (#930)", () => {
+    render(<ScanStatus t={t} runtime={{ scanning: true, scan_progress: progress({ done: 31200 }) }} />);
+    const bar = screen.getByRole("progressbar");
+    expect(bar).not.toHaveAttribute("aria-valuenow");
+    expect(within(bar).getByTestId("scan-bar-indeterminate")).toBeInTheDocument();
+    expect(screen.queryByTestId("scan-percent")).toBeNull();
+    expect(screen.queryByTestId("scan-remaining")).toBeNull();
+    expect(screen.getByTestId("scan-step")).toHaveTextContent(`vault.scan.traversal_seen ${JSON.stringify({ done: formatNumber(31200) })}`);
+  });
+
+  it("never reads 100% while the scan runs (#930)", () => {
+    render(<ScanStatus t={t} runtime={{ scanning: true, scan_progress: progress({ step: "closing", percent: 99.9 }) }} />);
+    expect(screen.getByTestId("scan-percent")).toHaveTextContent("99%");
+    expect(screen.getByTestId("scan-step").textContent).toBe("vault.scan.now_closing");
+  });
+
+  it("counts files and bytes of the fingerprints, and leaves their time to the expected finish (#755)", () => {
+    render(<ScanStatus t={t} runtime={{
+      scanning: true, scan_progress: progress({ step: "verification", done: 1200, total: 138822, percent: 40 }),
       verify_files_total: 138822, verify_files_done: 1200,
       verify_bytes_total: 2 * 1024 ** 3, verify_bytes_done: 1024 ** 3,
     }} />);
-    const line = screen.getByTestId("scan-verification").textContent ?? "";
-    expect(line).toContain("vault.scan.verification_detail ");
+    const line = screen.getByTestId("scan-step").textContent ?? "";
+    expect(line).toContain("vault.scan.now_verification · vault.scan.verification_detail ");
     expect(line).toContain("1.0 GiB");
     expect(line).toContain("2.0 GiB");
-    expect(within(phase("verification")).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "50");
+    expect(screen.queryByTestId("scan-remaining")).toBeNull();
     expect(screen.queryByTestId("scan-last-failed")).toBeNull();
-  });
-
-  it("leaves the verification's speed and time to the Vault's one expected finish (#755)", () => {
-    render(<ScanStatus t={t} runtime={{
-      scanning: true, scan_phase: "verification",
-      verify_files_total: 22425, verify_files_done: 4495,
-      verify_bytes_total: 78.5 * 1024 ** 3, verify_bytes_done: 25.3 * 1024 ** 3,
-    }} />);
-    const line = screen.getByTestId("scan-verification").textContent ?? "";
-    expect(line).toContain("vault.scan.verification_detail ");
-    expect(line).not.toContain("remaining");
   });
 
   it("presents an older source error below the running scan, with its cause translated", () => {
@@ -117,51 +159,9 @@ describe("ScanStatus (#691, #711)", () => {
     expect(screen.queryByTestId("scan-in-progress")).toBeNull();
   });
 
-  it("shows files seen and their rate during the traversal of a first adoption (#696)", () => {
-    render(<ScanStatus t={t} runtime={{
-      scanning: true, scan_phase: "traversal",
-      traversal_files_seen: 96500, traversal_files_per_minute: 2144.4, traversal_files_expected: null,
-    }} />);
-    const line = screen.getByTestId("scan-traversal").textContent ?? "";
-    expect(line).toContain("vault.scan.traversal_detail ");
-    expect(line).toContain(`"files":"${formatNumber(96500)}","rate":"${formatNumber(2144)}"`);
-    expect(line).not.toContain("remaining");
-    expect(within(phase("traversal")).queryByRole("progressbar")).toBeNull(); // no total, no bar
-  });
-
-  it("estimates the traversal time left when a previous scan counted the Local Copies (#696)", () => {
-    render(<ScanStatus t={t} runtime={{
-      scanning: true, scan_phase: "traversal",
-      traversal_files_seen: 96000, traversal_files_per_minute: 2000, traversal_files_expected: 138000,
-    }} />);
-    const line = screen.getByTestId("scan-traversal").textContent ?? "";
-    expect(line).toContain("vault.scan.traversal_detail_estimate");
-    // 42,000 files left at 2,000 per minute: 21 minutes.
-    expect(line).toContain('vault.scan.remaining_minutes {\\"count\\":21}');
-    expect(within(phase("traversal")).getByRole("progressbar")).toBeInTheDocument();
-  });
-
-  it("states the time left in hours beyond an hour (#696)", () => {
-    render(<ScanStatus t={t} runtime={{
-      scanning: true, scan_phase: "traversal",
-      traversal_files_seen: 1000, traversal_files_per_minute: 1000, traversal_files_expected: 91000,
-    }} />);
-    expect(screen.getByTestId("scan-traversal").textContent).toContain('vault.scan.remaining_hours {\\"count\\":1.5}');
-  });
-
-  it("drops the traversal detail once the scan verifies (#696)", () => {
-    render(<ScanStatus t={t} runtime={{
-      scanning: true, scan_phase: "verification",
-      traversal_files_seen: 138000, traversal_files_per_minute: 2000, traversal_files_expected: 138000,
-      verify_files_total: 10, verify_files_done: 1, verify_bytes_total: 10, verify_bytes_done: 1,
-    }} />);
-    expect(screen.queryByTestId("scan-traversal")).toBeNull();
-    expect(screen.getByTestId("scan-verification")).toBeInTheDocument();
-  });
-
   it("shows how much of an unconfirmed Vault is already in the cloud (#711)", () => {
     render(<ScanStatus t={t} unconfirmed adoption={{ inCloud: 80000, total: 139256 }} runtime={{
-      scanning: true, scan_phase: "verification",
+      scanning: true,
     }} />);
     const adoption = screen.getByTestId("adoption-progress");
     expect(adoption.textContent).toContain("vault.adoption.in_cloud");

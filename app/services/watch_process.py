@@ -41,6 +41,8 @@ CHILD_SCRIPT = Path(__file__).with_name("watch_child.py")
 _LINE_LIMIT = 64 * 1024 * 1024
 
 _live: set[asyncio.subprocess.Process] = set()
+# The folders each live observer was asked for, to count what it registered.
+_asked: dict[asyncio.subprocess.Process, tuple[str, ...]] = {}
 
 
 class ObserverProcessExited(RuntimeError):
@@ -96,6 +98,7 @@ async def _stop(process: asyncio.subprocess.Process) -> None:
         await process.wait()
     finally:
         _live.discard(process)
+        _asked.pop(process, None)
         transport = getattr(process, "_transport", None)
         if transport is not None:
             transport.close()
@@ -134,6 +137,7 @@ async def awatch(
         limit=_LINE_LIMIT,
     )
     _live.add(process)
+    _asked[process] = tuple(config["paths"])
     try:
         assert process.stdin is not None
         process.stdin.write(json.dumps(config).encode("ascii") + b"\n")
@@ -188,6 +192,32 @@ def spare_observers(wanted: int) -> int:
         for descriptor in taken:
             os.close(descriptor)
     return len(taken)
+
+
+def registered_folders(root: Path) -> int | None:
+    """Folders under ``root`` with a native watch now; None when it cannot tell.
+
+    The registration is one blocking call in the child, which reports nothing
+    until it ends. The kernel shows each watch as it is added.
+    """
+    count, known = 0, False
+    for process, paths in list(_asked.items()):
+        if process.returncode is not None or not any(
+            Path(path).is_relative_to(root) for path in paths
+        ):
+            continue
+        directory = f"/proc/{process.pid}/fdinfo"
+        try:
+            for name in os.listdir(directory):
+                try:
+                    with open(f"{directory}/{name}", "rb") as info:
+                        count += sum(line.startswith(b"inotify ") for line in info)
+                except OSError:
+                    continue
+            known = True
+        except OSError:
+            continue
+    return count if known else None
 
 
 def live_observer_count() -> int:

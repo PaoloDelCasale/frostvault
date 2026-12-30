@@ -4031,6 +4031,60 @@ export interface components {
             /** Item Count */
             item_count: number;
         };
+        /**
+         * ScanProgress
+         * @description The bar of the running Full Scan, from the registration of the watches (#930).
+         */
+        ScanProgress: {
+            /**
+             * Step
+             * @description registration, traversal, verification, cloud or closing.
+             */
+            step: string;
+            /**
+             * Done
+             * @description Folders, files or cloud versions done in this step.
+             */
+            done: number | null;
+            /**
+             * Total
+             * @description How many are expected; null when unknown.
+             */
+            total: number | null;
+            /**
+             * Percent
+             * @description Of the whole scan; it never decreases. Null without a previous scan or a total.
+             */
+            percent: number | null;
+            /**
+             * Remaining Seconds
+             * @description Estimated; null with no percentage and while fingerprints are read.
+             */
+            remaining_seconds: number | null;
+            /**
+             * Steps
+             * @description The bar in order; empty with no percentage.
+             */
+            steps: components["schemas"]["ScanProgressStep"][];
+        };
+        /**
+         * ScanProgressStep
+         * @description One step of the running scan, as a part of its bar.
+         */
+        ScanProgressStep: {
+            /** Step */
+            step: string;
+            /**
+             * Share
+             * @description Percent of the whole bar this step takes.
+             */
+            share: number;
+            /**
+             * Filled
+             * @description Percent of this step that is done.
+             */
+            filled: number;
+        };
         /** ScanResponse */
         ScanResponse: {
             /** Message */
@@ -5122,6 +5176,8 @@ export interface components {
             scanning?: boolean;
             /** Scan Phase */
             scan_phase?: string | null;
+            /** @description Null when no scan of the Vault is running. */
+            scan_progress?: components["schemas"]["ScanProgress"] | null;
             /** Verify Files Total */
             verify_files_total?: number | null;
             /** Verify Files Done */

@@ -1,6 +1,6 @@
 type Translate = (key: string, params?: Record<string, string | number>) => string;
 
-/** Minutes left as "N minutes" or, from an hour on, "N.N hours". */
+/** "About N minutes left" or, from an hour on, "About N.N hours left". */
 export function formatRemaining(minutes: number, t: Translate): string {
   const whole = Math.max(1, Math.ceil(minutes));
   return whole >= 60
