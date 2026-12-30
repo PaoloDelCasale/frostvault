@@ -15,7 +15,8 @@ When the set changes (a permission was fixed, a name was repaired, a new folder
 turned out unreadable) the watcher registers the tree again.
 
 Excluded Folders (ADR-0044) are registered around the same way: they are not
-watched at all, so their events never arrive and they cost no native watch.
+watched at all, so their events never arrive and they cost no native watch. They
+are in the plan before the first registration (#933).
 
 A large tree is also divided this way over a few observers that register side
 by side (:func:`split_directories`, #930): one observer registers one folder at

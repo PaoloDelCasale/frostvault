@@ -346,8 +346,8 @@ class WatcherCycleCostTests(WatcherCase):
         # The first healthy cycle closes the watcher's problem and pairs the
         # watcher with a scan; before it, one lifecycle read, the Source Volume
         # gate, and the folders of the catalog that decide how many observers to
-        # register with (#930), and what the scan's bar needs: three connections
-        # and three more thread hops.
+        # register with (#930), and what the scan's bar needs, and the
+        # Excluded Folders (#933): four connections and four more thread hops.
         self.assertEqual(start[:2], (1, 0))
         self.assertEqual(
             [name for name in start[2] if name != "scan_vault"], ["_resolve_worker_error"],
@@ -378,7 +378,7 @@ class WatcherCycleCostTests(WatcherCase):
         self.assertEqual([call[1] for call in self.calls if call[0] == "scan_vault"], [(vault,)])
         self.assertEqual(self.sleeps, [])
         self.assertEqual(self.opened, [(vault["source_root"],)])
-        self.assertEqual((self.hops, self.connections), (7, 3))
+        self.assertEqual((self.hops, self.connections), (8, 4))
 
     async def test_a_new_folder_registers_a_successor_before_the_batch(self):
         vault = self.vault(9512, "a")
@@ -484,6 +484,9 @@ class FakeHost:
 
         return generate()
 
+    def plan_exclusions(self, vault_id, root):
+        self.asked.append(("plan_exclusions", vault_id, root))
+
     def known_folders(self, vault_id):
         return self.folders
 
@@ -524,7 +527,7 @@ class WatcherAloneTests(unittest.IsolatedAsyncioTestCase):
             name for name, value in vars(filesystem_watcher.WatcherHost).items()
             if callable(value) and not name.startswith("_")
         }
-        self.assertGreaterEqual(len(members), 22)
+        self.assertGreaterEqual(len(members), 23)
         self.assertEqual({name for name in members if not hasattr(storage.watcher_host, name)}, set())
 
     async def test_a_batch_reaches_the_host_after_the_first_healthy_cycle(self):
@@ -545,6 +548,7 @@ class WatcherAloneTests(unittest.IsolatedAsyncioTestCase):
                     await asyncio.gather(task, return_exceptions=True)
         self.assertEqual(host.asked, [
             ("prepare_reconcile", 9521),
+            ("plan_exclusions", 9521, root),
             ("observe", (root,), True),
             ("resolve_error", 9521),
             ("reconcile", 9521),

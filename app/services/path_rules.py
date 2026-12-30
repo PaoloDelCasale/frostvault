@@ -337,6 +337,13 @@ class FolderRule:
             return self._matches_at(parts, 0)
         return any(self._matches_at(parts, start) for start in range(len(parts)))
 
+    def may_cover_below(self, parts: tuple[str, ...]) -> bool:
+        """Whether a folder below the one at ``parts``, not covered itself, may be of this rule."""
+        if any("\\" in part for part in parts):
+            return False
+        return self.floating or (len(parts) < len(self.segments) and all(
+            fnmatchcase(part, segment) for part, segment in zip(parts, self.segments)))
+
     def inside_regex(self) -> str:
         """PostgreSQL regex matching a path strictly inside a folder of this rule."""
         body = "/".join(_segment_regex(segment) for segment in self.segments)
