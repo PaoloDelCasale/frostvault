@@ -1720,6 +1720,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/version": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Version Status */
+        get: operations["version_status_api_version_get"];
+        /**
+         * Update Release Check
+         * @description Switch the Release Check; turned on, it asks at once when it is due.
+         */
+        put: operations["update_release_check_api_version_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -3873,6 +3894,11 @@ export interface components {
              */
             is_directory?: boolean;
         };
+        /** ReleaseCheckUpdate */
+        ReleaseCheckUpdate: {
+            /** Check Enabled */
+            check_enabled: boolean;
+        };
         /** RestoreEstimate */
         RestoreEstimate: {
             /** Tier */
@@ -5166,6 +5192,32 @@ export interface components {
             bytes_per_second: number | null;
             /** Average Bytes Per Second */
             average_bytes_per_second: number | null;
+        };
+        /** VersionStatus */
+        VersionStatus: {
+            /**
+             * Version
+             * @description The release in use; null for a build that is not a release.
+             */
+            version: string | null;
+            /**
+             * State
+             * @description Not a release, check off, newest release not read (lately), in use, or newer than the one in use.
+             * @enum {string}
+             */
+            state: "unversioned" | "off" | "unknown" | "current" | "available";
+            /** Check Enabled */
+            check_enabled: boolean;
+            /**
+             * Available Version
+             * @description The newest release, only when it is newer than the one in use.
+             */
+            available_version: string | null;
+            /**
+             * Release Notes Url
+             * @description Notes of the available release, or of the one in use.
+             */
+            release_notes_url: string | null;
         };
     };
     responses: never;
@@ -8122,6 +8174,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DisplayCurrencyStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    version_status_api_version_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionStatus"];
+                };
+            };
+        };
+    };
+    update_release_check_api_version_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReleaseCheckUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionStatus"];
                 };
             };
             /** @description Validation Error */

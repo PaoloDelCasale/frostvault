@@ -21,6 +21,7 @@ import {
   createVaultAccessFetch,
   defaultBillingExport,
   defaultDisplayCurrency,
+  defaultVersion,
   loadCatalog,
   renderVaultAccess,
 } from "./vault-settings-harness";
@@ -139,6 +140,7 @@ describe("request cadence (#800)", () => {
       "/api/general/source-volumes": { items: [] },
       "/api/billing-export": defaultBillingExport,
       "/api/display-currency": defaultDisplayCurrency,
+      "/api/version": defaultVersion,
     });
     vi.useFakeTimers();
     renderWithQueryClient(<I18nProvider><GeneralPage /></I18nProvider>);
@@ -150,6 +152,7 @@ describe("request cadence (#800)", () => {
       "GET /api/general/source-volumes",
       "GET /api/recovery-kit",
       "GET /api/recovery-kit/kept-cloud-keys",
+      "GET /api/version",
     ]);
     calls.length = 0;
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
@@ -182,6 +185,7 @@ describe("request cadence (#800)", () => {
       "/api/notifications": { items: [], unread_count: 0 },
       "/api/vaults/1/jobs": { groups: [] },
       "/api/display-currency": defaultDisplayCurrency,
+      "/api/version": defaultVersion,
     });
     const client = createTestQueryClient();
     renderWithQueryClient(<I18nProvider><ThemeProvider><App /></ThemeProvider></I18nProvider>, { client });
@@ -200,6 +204,7 @@ describe("request cadence (#800)", () => {
       "GET /api/vaults/1/jobs?action=recover&action=free-space&active_only=true",
       "GET /api/vaults/1/operation-policy",
       "GET /api/vaults/1/stats",
+      "GET /api/version",
     ]);
     // A blanket refresh (Overview, when a bucket becomes ready) reads the
     // lists again, never the sign-in bootstrap.

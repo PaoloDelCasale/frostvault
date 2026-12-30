@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { configureApiClient, resetApiClientForTests } from "@/api";
 import App from "@/App";
 import { I18nProvider } from "@/i18n/I18nProvider";
-import { defaultDisplayCurrency, defaultBillingExport, defaultCloudUsage, defaultDuplicateCleanup, defaultMirrorCleanup, defaultMinimumStorage, defaultVaultBilledCost, loadCatalog } from "./vault-settings-harness";
+import { defaultVersion, defaultDisplayCurrency, defaultBillingExport, defaultCloudUsage, defaultDuplicateCleanup, defaultMirrorCleanup, defaultMinimumStorage, defaultVaultBilledCost, loadCatalog } from "./vault-settings-harness";
 import { jsonResponse } from "./support/http";
 import { renderWithQueryClient } from "./support/queryClient";
 
@@ -30,6 +30,7 @@ describe("Owner app routing and shell (#512)", () => {
       if (/^\/api\/vaults\/\d+\/cloud-usage/.test(url)) return jsonResponse(defaultCloudUsage);
       if (/^\/api\/vaults\/\d+\/billed-cost/.test(url)) return jsonResponse(defaultVaultBilledCost);
       if (url.startsWith("/api/billing-export")) return jsonResponse(defaultBillingExport);
+      if (url.startsWith("/api/version")) return jsonResponse(defaultVersion);
       if (url.startsWith("/api/display-currency")) return jsonResponse(defaultDisplayCurrency);
       if (/^\/api\/vaults\/\d+\/stats$/.test(url)) {
         const second = url.startsWith("/api/vaults/2/");

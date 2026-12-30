@@ -225,7 +225,7 @@ class RunnerTests(unittest.IsolatedAsyncioTestCase):
 
 SCHEDULED = ("vault_deletion", "retained_versions", "duplicate_cleanup", "mirror_cleanup",
              "system_bucket", "vault_buckets", "bucket_metrics", "billed_cost",
-             "exchange_rates")
+             "exchange_rates", "release_check")
 
 
 class SchedulerCase(unittest.IsolatedAsyncioTestCase):
@@ -385,6 +385,7 @@ class SchedulerCycleTests(SchedulerCase):
             "bucket_metrics": every(300),
             "billed_cost": every(900),
             "exchange_rates": every(900),
+            "release_check": every(900),
             "scan": every(3600),
             "audit": every(7200),
             "backup": every(86400),
@@ -503,7 +504,8 @@ class ScheduledWorkerHealthTests(SchedulerCase):
             stack.enter_context(patch.object(system_bucket, "configured_bucket", return_value=None))
             stack.enter_context(patch.object(system_bucket.DatabaseStore, "load", return_value=None))
             stack.enter_context(patch.object(system_bucket, "ensure", side_effect=work))
-            for name in ("ensure_vault_buckets_once", "read_billed_cost_once", "read_exchange_rates_once", "scan_all_vaults",
+            for name in ("ensure_vault_buckets_once", "read_billed_cost_once", "read_exchange_rates_once",
+                         "read_latest_release_once", "scan_all_vaults",
                          "audit_all_vaults", "_run_scheduled_metadata_backup_once",
                          "_verify_latest_metadata_backup_once"):
                 stack.enter_context(patch.object(storage, name))
@@ -528,6 +530,7 @@ class ScheduledWorkerHealthTests(SchedulerCase):
             ("submit", "bucket_metrics"), ("run", (storage.db,), ["should_stop"]), outcome("bucket_metrics"),
             ("submit", "billed_cost"),
             ("submit", "exchange_rates"),
+            ("submit", "release_check"),
             ("submit", "scan"), ("submit", "audit"), ("submit", "backup"), ("submit", "backup_verify"),
         ]
 

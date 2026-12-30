@@ -79,6 +79,13 @@ ENV PYTHONUNBUFFERED=1 \
     FRONTEND_DIST_DIR=/app/frontend/dist
 EXPOSE 8080
 
+# The release in use, given only by the release build (publish-image.yml). Any
+# other build has none and never looks for a newer one. Kept after the slow
+# layers: a new value rebuilds nothing above.
+ARG FROSTVAULT_VERSION=""
+ENV FROSTVAULT_VERSION=$FROSTVAULT_VERSION
+LABEL org.opencontainers.image.version=$FROSTVAULT_VERSION
+
 # Inherited by both Compose templates. Send an authorized Host to the real
 # dependency/worker readiness route; never relax Host validation for loopback.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \

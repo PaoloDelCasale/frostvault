@@ -8,6 +8,7 @@ import { MetadataBackupsSection } from "./MetadataBackupsSection";
 import { SourceVolumesSection } from "./SourceVolumesSection";
 import { DisplayCurrencySection } from "./DisplayCurrencySection";
 import { BillingExportSection } from "./BillingExportSection";
+import { VersionSection } from "./VersionSection";
 
 /** Installation-wide settings only: per-Vault lists and actions live in Overview and Vault settings. */
 export function GeneralPage({ overview }: { overview?: GeneralOverview }) {
@@ -44,6 +45,9 @@ export function GeneralPage({ overview }: { overview?: GeneralOverview }) {
       </SettingsRow>
       <DisplayCurrencySection />
       <BillingExportSection />
+    </SettingsGroup>
+    <SettingsGroup id="about" title={t("system.group_about")}>
+      <VersionSection />
     </SettingsGroup>
   </div>;
 }

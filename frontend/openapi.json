@@ -4121,6 +4121,61 @@
         }
       }
     },
+    "/api/version": {
+      "get": {
+        "summary": "Version Status",
+        "operationId": "version_status_api_version_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionStatus"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Update Release Check",
+        "description": "Switch the Release Check; turned on, it asks at once when it is due.",
+        "operationId": "update_release_check_api_version_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseCheckUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionStatus"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "summary": "Health",
@@ -10504,6 +10559,20 @@
         ],
         "title": "RecoverySelectionItem"
       },
+      "ReleaseCheckUpdate": {
+        "properties": {
+          "check_enabled": {
+            "type": "boolean",
+            "title": "Check Enabled"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "check_enabled"
+        ],
+        "title": "ReleaseCheckUpdate"
+      },
       "RestoreEstimate": {
         "properties": {
           "tier": {
@@ -14268,6 +14337,72 @@
           "average_bytes_per_second"
         ],
         "title": "VerificationPhaseSpeed"
+      },
+      "VersionStatus": {
+        "properties": {
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version",
+            "description": "The release in use; null for a build that is not a release."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "unversioned",
+              "off",
+              "unknown",
+              "current",
+              "available"
+            ],
+            "title": "State",
+            "description": "Not a release, check off, newest release not read (lately), in use, or newer than the one in use."
+          },
+          "check_enabled": {
+            "type": "boolean",
+            "title": "Check Enabled"
+          },
+          "available_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Available Version",
+            "description": "The newest release, only when it is newer than the one in use."
+          },
+          "release_notes_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release Notes Url",
+            "description": "Notes of the available release, or of the one in use."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "version",
+          "state",
+          "check_enabled",
+          "available_version",
+          "release_notes_url"
+        ],
+        "title": "VersionStatus"
       }
     },
     "securitySchemes": {

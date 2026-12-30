@@ -371,6 +371,11 @@ amount. AWS prices and charges are in US dollars before tax; the Display
 Currency only converts them.
 _Avoid_: Billing currency, Vault currency
 
+**Release Check**:
+The daily look at whether a FrostVault release newer than the one in use exists.
+It only informs the Owner, who can turn it off; it never updates anything.
+_Avoid_: Auto-update, Upgrade, Update notification
+
 **Upload Bandwidth Limit**:
 The one optional, installation-wide cap on upload transfer speed. There are no
 per-Vault quotas, limits, or operating windows (a Paused Vault is a manual

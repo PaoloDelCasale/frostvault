@@ -46,7 +46,7 @@ BASELINE_TABLES = {
 HEAD_TABLES = BASELINE_TABLES | {"vault_deletions", "system_bucket", "vault_bucket_provisioning",
                                  "vault_bucket_metric_days", "vault_bucket_metric_reads",
                                  "billing_export_status", "billed_cost_periods", "billed_costs",
-                                 "retained_versions", "display_currency"}
+                                 "retained_versions", "display_currency", "release_check"}
 
 
 def _tables(database_: fixtures.Database) -> set[str]:
