@@ -250,6 +250,12 @@ rerun them. A 15-minute cron is only a backstop: GitHub often delays
 high-frequency schedules. CodeQL `init` and `analyze` updates are grouped
 because those steps must use exactly the same version.
 
+An auto-merge is performed by `github-actions[bot]`, and a push made with
+`GITHUB_TOKEN` starts no workflow: the resulting `main` commit has no CI, no
+security scan and no image. The publish gate refuses it, so **never tag a release
+on a Dependabot auto-merge commit**. Merge any other PR yourself first and tag that
+commit, which contains the update and has its own checks.
+
 The privileged maintenance workflow runs only from the trusted default branch
 and never checks out dependency-PR code. `workflow_run` and
 `pull_request_target` remain forbidden because both can cross a privileged
