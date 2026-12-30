@@ -64,6 +64,16 @@ class WatcherHost(Protocol):
     def observe(self, *paths: Path, **options: Any) -> AsyncIterator[set[tuple[Change, str]]]:
         """A native observer of ``paths``, with ``watchfiles.awatch``'s options and yields."""
 
+    def known_folders(self, vault_id: int) -> list[str]:
+        """The Vault-relative folders of the catalog (one catalog read)."""
+
+    def spare_observers(self, wanted: int) -> int:
+        """How many of ``wanted`` more native observers the system allows now."""
+
+    def prepare_reconcile(self, vault: dict[str, Any]) -> None:
+        """A watcher that a scan is due for starts registering: begin what does not
+        depend on the folders (#930). Must return at once."""
+
     def enabled_vaults(self) -> list[dict[str, Any]]:
         """The active Vaults, as rows with ``id``, ``source_root`` and their root identity."""
 
@@ -224,6 +234,30 @@ def vanished_directories(exc: BaseException, root: Path) -> set[str]:
     return found
 
 
+# Native observers left free for the handoffs and for the rest of the server.
+SPARE_OBSERVERS_RESERVE = 8
+
+
+def split_plan(
+    host: WatcherHost, vault_id: int, root: Path, gaps: watch_plan.UnobservedPaths,
+) -> tuple[list[Path], list[list[Path]]] | None:
+    """How to register a large Vault with several observers (#930), or None.
+
+    Only a faster way to the same registration: whatever is unknown, or not
+    allowed by the system now, means one observer as always.
+    """
+    try:
+        folders = host.known_folders(vault_id)
+        if watch_plan.split_parts(len(folders), 1 << 30, reserve=0) < 2:
+            return None
+        spare = host.spare_observers(SPARE_OBSERVERS_RESERVE + watch_plan.SPLIT_MAX_RECURSIVE + 1)
+        parts = watch_plan.split_parts(len(folders), spare, reserve=SPARE_OBSERVERS_RESERVE)
+        return watch_plan.split_directories(root, gaps, folders, parts)
+    except Exception as exc:
+        _logger.warning("Vault %s is watched with one observer: %s", vault_id, exc)
+        return None
+
+
 async def watch_vault(host: WatcherHost, vault: dict[str, Any]) -> None:
     """Watch one Vault until cancelled, restarting its observer when it stops."""
     try:
@@ -264,6 +298,10 @@ async def _run(host: WatcherHost, vault: dict[str, Any]) -> None:
     scan_started_mark = 0
     # Consecutive registrations that failed on the same vanished folder.
     vanished_streak: dict[str, int] = {}
+    # A division over several observers the system refused is not tried again
+    # by this task; ``registering_split`` is true until its barrier.
+    may_split = True
+    registering_split = False
     # Folders found by a one-level check and handed to a successor (#721).
     handed_off: set[tuple[int, int, int]] = set()
 
@@ -347,8 +385,8 @@ async def _run(host: WatcherHost, vault: dict[str, Any]) -> None:
         try:
             runtime = settings
 
-            def new_observer():
-                nonlocal registered_gaps, registered_debt
+            async def new_observer():
+                nonlocal registered_gaps, registered_debt, registering_split
                 gaps, registered_debt = watch_plan.registration_plan(vault_id)
                 registered_gaps = gaps
                 options = dict(
@@ -367,22 +405,36 @@ async def _run(host: WatcherHost, vault: dict[str, Any]) -> None:
                     yield_on_timeout=True,
                     rust_timeout=1000,
                 )
-                if not gaps.directories:
+                split = None
+                if may_split and not settings.filesystem_watch_force_polling:
+                    split = await asyncio.to_thread(split_plan, host, vault_id, root, gaps)
+                registering_split = split is not None
+                if split is not None:
+                    flat, groups = split
+                elif not gaps.directories:
                     return host.observe(root, recursive=True, **options)
-                flat, recursive = watch_plan.watch_directories(root, gaps)
+                else:
+                    flat, recursive = await asyncio.to_thread(watch_plan.watch_directories, root, gaps)
+                    groups = [recursive] if recursive else []
                 observers = []
                 if flat:
                     observers.append(host.observe(*flat, recursive=False, **options))
-                if recursive:
-                    observers.append(host.observe(*recursive, recursive=True, **options))
-                return watch_plan.MergedWatch(observers)
+                observers.extend(host.observe(*group, recursive=True, **options) for group in groups)
+                return watch_plan.MergedWatch(observers, lambda: {
+                    (Change.added, str(path)) for path in watch_plan.unregistered_directories(
+                        root, gaps, flat, [path for group in groups for path in group])
+                    if watch_filter(Change.added, str(path))
+                })
 
-            watcher = new_observer()
+            if scan_task is None and next_scan_at is not None and loop.time() >= next_scan_at:
+                host.prepare_reconcile(vault)
+            watcher = await new_observer()
             successor = None
             rearm_required = False
             try:
                 while True:
                     native_changes = set() if rearm_required else await anext(watcher)
+                    registering_split = False
                     collect_reconcile()
                     if not rearm_required:
                         watch_plan.record_registration(
@@ -412,7 +464,7 @@ async def _run(host: WatcherHost, vault: dict[str, Any]) -> None:
                         or rearm_required
                     ):
                         old_gaps, old_debt = registered_gaps, registered_debt
-                        successor = new_observer()
+                        successor = await new_observer()
                         # Old observer is still live while the successor takes
                         # its recursive snapshot / registers native watches.
                         try:
@@ -439,6 +491,7 @@ async def _run(host: WatcherHost, vault: dict[str, Any]) -> None:
                             rearm_required = True
                             await asyncio.sleep(host.vanished_restart_seconds)
                             continue
+                        registering_split = False
                         vanished_streak.clear()
                         settled = watch_plan.record_registration(
                             vault_id, registered_gaps, owner=asyncio.current_task(), debt=registered_debt,
@@ -561,6 +614,18 @@ async def _run(host: WatcherHost, vault: dict[str, Any]) -> None:
                     pending_reconcile = set()
                     batch_failures = 0
             denied = await asyncio.to_thread(denied_directories, exc, root)
+            if registering_split:
+                registering_split = False
+                if not denied and not vanished and not is_undecodable_path_error(exc):
+                    # The system refused the extra observers (their number is
+                    # limited over the whole server): one is enough to watch.
+                    may_split = False
+                    failure_streak = 0
+                    _logger.warning(
+                        "Source watcher of Vault %s could not register with several observers "
+                        "(%s): it uses one from now on", vault_id, exc,
+                    )
+                    continue
             if denied:
                 watch_plan.note_unreadable_directories(vault_id, denied)
                 # Registration can fail before any batch/scan sees the denial,

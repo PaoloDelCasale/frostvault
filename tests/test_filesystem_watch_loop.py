@@ -84,6 +84,7 @@ class WatcherCase(unittest.IsolatedAsyncioTestCase):
         recorded("_apply_watcher_changes", 1)
         recorded("_unknown_watcher_directories", lambda *_args: set())
         recorded("scan_vault", {"local": 1, "cloud": 1})
+        recorded("_prepare_cloud_listing")
         self.stack.enter_context(patch("app.storage.worker_error_store.log_worker_error"))
         self.addCleanup(storage._shutdown_watcher_scan_executor)
 
@@ -343,13 +344,18 @@ class WatcherCycleCostTests(WatcherCase):
             vault, [set(), set(), {(Change.modified, changed)}, set(), set()],
         )
         # The first healthy cycle closes the watcher's problem and pairs the
-        # watcher with a scan; before it, one lifecycle read and the Source
-        # Volume gate (the only connection and the other thread hop of the run).
+        # watcher with a scan; before it, one lifecycle read, the Source Volume
+        # gate, and the folders of the catalog that decide how many observers to
+        # register with (#930): two connections and two more thread hops.
         self.assertEqual(start[:2], (1, 0))
         self.assertEqual(
             [name for name in start[2] if name != "scan_vault"], ["_resolve_worker_error"],
         )
-        self.assertEqual(self.calls[0], ("_resolve_worker_error", ("source_watcher", 9511), {}))
+        # What the scan can read without the folders starts with the registration.
+        self.assertEqual(self.calls[:2], [
+            ("_prepare_cloud_listing", (vault,), {}),
+            ("_resolve_worker_error", ("source_watcher", 9511), {}),
+        ])
         self.assertEqual(self.connection.execute.call_args_list[0].args,
                          ("SELECT lifecycle FROM vaults WHERE id=%s", (9511,)))
         # An idle cycle asks nothing of the worker.
@@ -371,7 +377,7 @@ class WatcherCycleCostTests(WatcherCase):
         self.assertEqual([call[1] for call in self.calls if call[0] == "scan_vault"], [(vault,)])
         self.assertEqual(self.sleeps, [])
         self.assertEqual(self.opened, [(vault["source_root"],)])
-        self.assertEqual((self.hops, self.connections), (5, 1))
+        self.assertEqual((self.hops, self.connections), (6, 2))
 
     async def test_a_new_folder_registers_a_successor_before_the_batch(self):
         vault = self.vault(9512, "a")
@@ -381,9 +387,10 @@ class WatcherCycleCostTests(WatcherCase):
             vault, [set(), {(Change.added, str(folder))}, set()],
             until=lambda: "_apply_watcher_changes" in self.names(),
         )
-        # New folders and unknown folders, then the successor registers and the
-        # old observer is drained (the script's third batch) ...
-        self.assertEqual(event[:2], (2, 0))
+        # New folders, unknown folders and the folders of the catalog, then the
+        # successor registers and the old observer is drained (the script's
+        # third batch) ...
+        self.assertEqual(event[:2], (3, 1))
         self.assertEqual([name for name in event[2] if name != "scan_vault"],
                          ["_unknown_watcher_directories"])
         # ... both checks again on what arrived meanwhile, then the batch.
@@ -455,8 +462,9 @@ class FakeHost:
     vanished_max_retries = 5
     vanished_restart_seconds = 0.5
 
-    def __init__(self, batches):
+    def __init__(self, batches, folders=()):
         self.batches = batches
+        self.folders = list(folders)
         self.asked: list[tuple] = []
         self.applied = asyncio.Event()
         self.loop = asyncio.get_running_loop()
@@ -473,6 +481,15 @@ class FakeHost:
             await asyncio.Event().wait()
 
         return generate()
+
+    def known_folders(self, vault_id):
+        return self.folders
+
+    def spare_observers(self, wanted):
+        return wanted
+
+    def prepare_reconcile(self, vault):
+        self.asked.append(("prepare_reconcile", vault["id"]))
 
     def vault_inactive(self, vault_id):
         return False
@@ -502,7 +519,7 @@ class WatcherAloneTests(unittest.IsolatedAsyncioTestCase):
             name for name, value in vars(filesystem_watcher.WatcherHost).items()
             if callable(value) and not name.startswith("_")
         }
-        self.assertGreaterEqual(len(members), 18)
+        self.assertGreaterEqual(len(members), 21)
         self.assertEqual({name for name in members if not hasattr(storage.watcher_host, name)}, set())
 
     async def test_a_batch_reaches_the_host_after_the_first_healthy_cycle(self):
@@ -522,11 +539,92 @@ class WatcherAloneTests(unittest.IsolatedAsyncioTestCase):
                     task.cancel()
                     await asyncio.gather(task, return_exceptions=True)
         self.assertEqual(host.asked, [
+            ("prepare_reconcile", 9521),
             ("observe", (root,), True),
             ("resolve_error", 9521),
             ("reconcile", 9521),
             ("apply_changes", 9521, {(Change.modified, changed)}, False),
         ])
+
+    async def run_large_vault(self, vault_id, root, host, until):
+        self.addCleanup(watch_plan.forget, vault_id)
+        with (patch.object(filesystem_watcher.source_layout, "vault_local_access", return_value=ALLOWED),
+              override_settings(filesystem_watch_force_polling=False)):
+            task = asyncio.create_task(
+                filesystem_watcher.watch_vault(host, {"id": vault_id, "source_root": str(root)}))
+            try:
+                deadline = asyncio.get_running_loop().time() + 5
+                while not until():
+                    self.assertLess(asyncio.get_running_loop().time(), deadline, host.asked)
+                    await asyncio.sleep(0.005)
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+    def large_tree(self, directory):
+        """Four folders on disk; the catalog says each holds a thousand."""
+        root = Path(directory).resolve()
+        for name in "abcd":
+            (root / name).mkdir()
+        return root, [f"{name}/{index}" for name in "abcd" for index in range(1000)]
+
+    async def test_a_large_vault_registers_with_several_observers_and_then_scans(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, folders = self.large_tree(directory)
+            host = FakeHost([set()], folders)
+            await self.run_large_vault(9522, root, host, lambda: ("reconcile", 9522) in host.asked)
+        observed = [entry[1:] for entry in host.asked if entry[0] == "observe"]
+        self.assertEqual(observed[0], ((root,), False))
+        self.assertEqual(len(observed), 3)
+        self.assertEqual(sorted(path for paths, recursive in observed[1:] for path in paths),
+                         [root / name for name in "abcd"])
+        self.assertTrue(all(recursive for _paths, recursive in observed[1:]))
+        self.assertEqual(host.asked[0], ("prepare_reconcile", 9522))
+        self.assertEqual(host.asked[-1], ("reconcile", 9522))
+
+    async def test_a_folder_created_during_the_registration_is_handed_off(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, folders = self.large_tree(directory)
+            host = FakeHost([set()] * 4, folders)
+            real = watch_plan.unregistered_directories
+            late = root / "late"
+
+            def created_meanwhile(*args):
+                late.mkdir(exist_ok=True)
+                return real(*args)
+
+            with patch.object(watch_plan, "unregistered_directories", side_effect=created_meanwhile):
+                await self.run_large_vault(9523, root, host, host.applied.is_set)
+            [applied] = [entry for entry in host.asked if entry[0] == "apply_changes"]
+            self.assertEqual(applied[2], {(Change.added, str(late))})
+            # Registered by the successor before the batch was applied.
+            before = host.asked[:host.asked.index(applied)]
+            self.assertTrue(any(entry[0] == "observe" and entry[2] and late in entry[1]
+                                for entry in before))
+
+    async def test_a_refused_division_falls_back_to_one_observer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, folders = self.large_tree(directory)
+            host = FakeHost([set()], folders)
+            real = host.observe
+
+            def observe(*paths, **options):
+                if paths == (root,) and options["recursive"]:
+                    return real(*paths, **options)
+
+                async def refused():
+                    raise OSError(24, "Too many open files")
+                    yield
+
+                return refused()
+
+            host.observe = observe
+            with self.assertLogs("uvicorn.error", "WARNING") as logs:
+                await self.run_large_vault(9524, root, host, lambda: ("reconcile", 9524) in host.asked)
+        # No Problem and no source failure (FakeHost has neither method).
+        self.assertEqual([entry for entry in host.asked if entry[0] == "observe"],
+                         [("observe", (root,), True)])
+        self.assertIn("could not register with several observers", logs.output[0])
 
 
 if __name__ == "__main__":

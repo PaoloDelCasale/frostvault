@@ -343,6 +343,15 @@ server's disks are very busy: one read per Source Device and no new uploads
 until the load drops. A queue held back this way is not a Stalled Queue.
 _Avoid_: Quiet hours, Throttle window
 
+**Full Scan**:
+A check of a whole Vault against its folder and its bucket: it starts the
+real-time detection when that is not running yet, reads the folders, reads the
+fingerprints of new and changed files, reads the list of versions in the cloud
+and closes with what changed. It runs after every start, every six hours and on
+request. A step that does not depend on the one before may overlap it. In the
+UI it is «Scan», in Italian «Scansione».
+_Avoid_: Check, Sync, Reconciliation
+
 **Expected Finish**:
 The time of day a Vault's work is expected to end: the later of its upload to
 the cloud and its reading from the disk (fingerprint verification), each at its

@@ -319,11 +319,13 @@ class TraversalScanTests(_AdoptionFixture):
         with self.assertLogs("uvicorn.error", "INFO") as logs:
             self._scan(vault, patch("app.storage.inspect_entry", side_effect=observe))
         [record] = [r for r in logs.records if "traversal saw" in r.getMessage()]
-        _vault, seen, elapsed, _rate, batches, lock_wait, write, walk, probe = record.args
+        (_vault, seen, elapsed, _rate, batches, journal, lock_wait, write, walk,
+         probe) = record.args
         self.assertEqual((_vault, seen, batches), (vault_id, 13, 1))
         self.assertGreaterEqual(lock_wait, 0.3)
         self.assertLess(write, lock_wait)
-        self.assertAlmostEqual(walk + lock_wait + write, elapsed, delta=0.05)
+        # The journal lookup is told apart from the walk (#930).
+        self.assertAlmostEqual(walk + journal + lock_wait + write, elapsed, delta=0.05)
         # The per-entry file checks are part of the walk (#709).
         self.assertLessEqual(probe, walk + 0.05)
 

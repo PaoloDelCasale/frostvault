@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import atexit
 import builtins
+import ctypes
 import importlib
 import json
 import os
@@ -164,6 +165,29 @@ async def awatch(
                 yield changes
     finally:
         await _stop(process)
+
+
+def spare_observers(wanted: int) -> int:
+    """How many of ``wanted`` more native observers the system allows now.
+
+    The kernel limits the inotify instances of a user
+    (``fs.inotify.max_user_instances``) over every container it runs, and gives
+    no way to read how many are taken: this opens them for a moment.
+    """
+    taken: list[int] = []
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        while len(taken) < wanted:
+            descriptor = libc.inotify_init1(os.O_CLOEXEC | os.O_NONBLOCK)
+            if descriptor < 0:
+                break
+            taken.append(descriptor)
+    except (AttributeError, OSError):
+        pass
+    finally:
+        for descriptor in taken:
+            os.close(descriptor)
+    return len(taken)
 
 
 def live_observer_count() -> int:

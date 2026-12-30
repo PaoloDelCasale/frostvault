@@ -8,7 +8,8 @@ Module owns the Archive Version rows behind them and nothing else writes them:
   :meth:`ArchiveVersions.promote_replacement`,
   :meth:`ArchiveVersions.abandon_replacement`);
 - what a complete listing proves about availability
-  (:meth:`ArchiveVersions.mark_archive_versions_listed`,
+  (:meth:`ArchiveVersions.observe_listed_versions`,
+  :meth:`ArchiveVersions.mark_archive_versions_listed`,
   :meth:`ArchiveVersions.mark_unseen_archive_versions_missing`);
 - Reconnect after a metadata restore
   (:meth:`ArchiveVersions.adopt_cloud_path`,
@@ -37,8 +38,10 @@ from .catalog_shared import (
 from .directory_aggregates import (
     mark_file_id_dirty,
     mark_path_dirty,
+    mark_paths_dirty,
     request_vault_rebuild,
 )
+from .minimum_storage import observed_since_sql
 from .job_queue import TERMINAL_JOB_STATUSES
 from .vault_locks import vault_lock_touch
 
@@ -256,6 +259,78 @@ class ArchiveVersions:
 
     # -- what a complete listing proves ---------------------------------------
 
+    def observe_listed_versions(
+        self, vault_id: int, listed: Sequence[tuple[str, str, str]], *, scan_id: Any,
+        keep_newer: bool = False,
+    ) -> int:
+        """One batch of a complete listing: ``(object_key, VersionId, class)``.
+
+        Each version the catalog knows by its exact key and VersionId becomes
+        available, in the storage class listed: both are observations of that
+        version. Its Class Entry moves to now only when the class changed
+        (#731). Every known version is stamped with this scan, the proof the
+        missing transition reads; only one whose class or availability changed
+        marks its folders dirty (#930). Returns how many are known.
+
+        ``keep_newer``: the listing was read ahead, and ``scan_id`` is when it
+        began. A version observed since (written, audited, moved to another
+        class) keeps that observation.
+        """
+        since = observed_since_sql(
+            old_class="av.storage_class", new_class="seen.listed_class",
+            old_since="av.storage_class_since", observed_at="now()",
+            created_at="av.created_at", size="av.size", plan="seen.storage_plan")
+        rows = self.connection.execute(
+            f"""
+            WITH listing AS (
+                SELECT %s::timestamptz AS checked_at, %s::boolean AS keep_newer
+            ), seen AS (
+                SELECT av.id, f.path, item.storage_class AS listed_class, v.storage_plan,
+                       av.storage_class AS old_class, av.availability AS old_availability,
+                       listing.checked_at,
+                       NOT (listing.keep_newer AND COALESCE(GREATEST(
+                           av.storage_class_since, av.restore_checked_at
+                       ) > listing.checked_at, false)) AS class_counts,
+                       NOT (listing.keep_newer AND COALESCE(
+                           av.availability_checked_at > listing.checked_at, false
+                       )) AS presence_counts
+                FROM listing
+                CROSS JOIN unnest(%s::text[], %s::text[], %s::text[])
+                     AS item(object_key, version_id, storage_class)
+                JOIN archive_versions av
+                  ON av.object_key = item.object_key
+                 AND av.provider_version_id = item.version_id
+                JOIN files f ON f.id = av.file_id
+                JOIN vaults v ON v.id = f.vault_id
+                WHERE f.vault_id = %s
+                FOR NO KEY UPDATE OF av
+            )
+            UPDATE archive_versions av
+            SET storage_class = CASE WHEN seen.class_counts
+                    THEN seen.listed_class ELSE av.storage_class END,
+                storage_class_since = CASE WHEN seen.class_counts
+                    THEN {since} ELSE av.storage_class_since END,
+                availability = CASE WHEN seen.presence_counts
+                    THEN 'available' ELSE av.availability END,
+                availability_checked_at = CASE WHEN seen.presence_counts
+                    THEN seen.checked_at ELSE av.availability_checked_at END
+            FROM seen
+            WHERE av.id = seen.id
+            RETURNING seen.path,
+                (seen.class_counts AND seen.old_class IS DISTINCT FROM seen.listed_class)
+                OR (seen.presence_counts AND seen.old_availability <> 'available') AS changed
+            """,
+            (
+                required_timestamp(scan_id), bool(keep_newer),
+                [entry[0] for entry in listed], [entry[1] for entry in listed],
+                [entry[2] for entry in listed], int(vault_id),
+            ),
+        ).fetchall()
+        mark_paths_dirty(
+            self.connection, int(vault_id), [row["path"] for row in rows if row["changed"]],
+        )
+        return len(rows)
+
     def mark_archive_versions_listed(self, version_ids: Sequence[str], *, scan_id: Any) -> None:
         """A complete listing saw these exact versions: they are available."""
         ids = [str(item) for item in version_ids if item]
@@ -276,7 +351,7 @@ class ArchiveVersions:
 
     def mark_unseen_archive_versions_missing(
         self, *, vault_id: int, scan_id: Any, scan_started_at: Any,
-        superseded: bool = True,
+        superseded: bool = True, keep_newer: bool = False,
     ) -> list[dict[str, Any]]:
         """Mark unseen versions missing and return the new transitions.
 
@@ -284,7 +359,8 @@ class ArchiveVersions:
         this scan and versions created after it started are left unchanged so
         they cannot open false loss incidents. With ``superseded=False`` only
         Current and the replacement in progress can become missing: a
-        superseded version that is gone is not a loss (#639).
+        superseded version that is gone is not a loss (#639). ``keep_newer``: a
+        version observed after a listing read ahead is not contradicted by it.
         """
         terminal = list(TERMINAL_JOB_STATUSES)
         rows = self.connection.execute(
@@ -297,6 +373,8 @@ class ArchiveVersions:
               AND av.availability <> 'missing'
               AND av.availability_checked_at IS DISTINCT FROM %s
               AND av.created_at <= %s
+              AND NOT (%s AND av.availability_checked_at IS NOT NULL
+                       AND av.availability_checked_at > %s)
               AND (%s OR av.id = f.current_version_id
                    OR av.id = f.replacing_version_id)
               AND NOT EXISTS (
@@ -310,10 +388,14 @@ class ArchiveVersions:
             """,
             (
                 required_timestamp(scan_id), vault_id, required_timestamp(scan_id),
+                required_timestamp(scan_started_at), bool(keep_newer),
                 required_timestamp(scan_started_at), bool(superseded), terminal,
             ),
         ).fetchall()
-        # Bulk reconciliation can touch an unbounded set of paths.
+        # Bulk reconciliation can touch an unbounded set of paths. Requested
+        # even when nothing went missing: this one rebuild per full scan keeps
+        # the projection equal to the catalog whatever a writer forgot to mark.
+        # It reads with no Vault lock and writes only what differs (#930).
         request_vault_rebuild(self.connection, vault_id)
         return [
             {

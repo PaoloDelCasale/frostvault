@@ -206,21 +206,23 @@ class LocalCopyTests(_Fixture):
         self.local_copies.observe_local_copies_batch(
             vault_id=2, entries=[("seen.txt", "regular", 1, 1, scan)], seen_at=scan,
         )
-        self.observe("unseen.txt", at="2026-07-21T09:00:00+00:00")
+        self.observe("old/unseen.txt", at="2026-07-21T09:00:00+00:00")
         # A watcher observed this one after the scan started.
-        self.observe("newer.txt", at="2026-07-21T10:30:00+00:00")
-        generation = self.file("unseen.txt")["generation"]
+        self.observe("new/newer.txt", at="2026-07-21T10:30:00+00:00")
+        generation = self.file("old/unseen.txt")["generation"]
+        self.connection.execute("DELETE FROM directory_aggregate_dirty WHERE vault_id=2")
         self.local_copies.mark_unseen_local_copies_missing(
             vault_id=2, seen_at=scan, observed_at=T1, scan_started_at=scan,
         )
         self.assertEqual(self.file("seen.txt")["local_copy"]["presence"], "present")
-        self.assertEqual(self.file("newer.txt")["local_copy"]["presence"], "present")
-        self.assertEqual(self.file("unseen.txt")["local_copy"]["presence"], "missing")
-        self.assertGreater(self.file("unseen.txt")["generation"], generation)
-        status = self.connection.execute(
-            "SELECT status FROM directory_aggregate_status WHERE vault_id=2"
-        ).fetchone()
-        self.assertEqual(status["status"], "rebuild_required")
+        self.assertEqual(self.file("new/newer.txt")["local_copy"]["presence"], "present")
+        self.assertEqual(self.file("old/unseen.txt")["local_copy"]["presence"], "missing")
+        self.assertGreater(self.file("old/unseen.txt")["generation"], generation)
+        # Only the folders of the file that went missing are computed again.
+        dirty = self.connection.execute(
+            "SELECT path FROM directory_aggregate_dirty WHERE vault_id=2"
+        ).fetchall()
+        self.assertEqual({row["path"] for row in dirty}, {"old"})
 
     def test_a_directory_removal_marks_every_descendant_missing(self) -> None:
         for path in ("dir/a.txt", "dir/sub/b.txt", "dir_x/c.txt", "dir"):

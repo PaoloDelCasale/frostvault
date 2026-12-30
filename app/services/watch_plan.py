@@ -16,13 +16,19 @@ turned out unreadable) the watcher registers the tree again.
 
 Excluded Folders (ADR-0044) are registered around the same way: they are not
 watched at all, so their events never arrive and they cost no native watch.
+
+A large tree is also divided this way over a few observers that register side
+by side (:func:`split_directories`, #930): one observer registers one folder at
+a time, and through a user share each one costs milliseconds.
 """
 from __future__ import annotations
 
 import asyncio
+import heapq
 import os
 import threading
-from collections.abc import AsyncIterator, Iterable
+from collections import Counter
+from collections.abc import AsyncIterator, Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -308,6 +314,115 @@ def watch_directories(root: Path, found: UnobservedPaths) -> tuple[list[Path], l
     return flat, recursive
 
 
+# Folders worth one more recursive observer, and how many a Vault may use. With
+# the observer of the folders in between, a Vault has at most four.
+SPLIT_FOLDERS = 1_500
+SPLIT_MAX_RECURSIVE = 3
+# Folders opened to look for a more even division: each one costs a listing.
+_SPLIT_MAX_EXPANSIONS = 64
+
+
+def split_parts(folders: int, spare_observers: int, *, reserve: int) -> int:
+    """How many recursive observers to divide ``folders`` over; 1 is no division.
+
+    ``spare_observers`` is how many native observers the system still allows,
+    ``reserve`` how many of them must stay free for everything else.
+    """
+    return max(1, min(SPLIT_MAX_RECURSIVE, folders // SPLIT_FOLDERS, spare_observers - reserve - 1))
+
+
+def split_directories(
+    root: Path, found: UnobservedPaths, known_folders: Iterable[str], parts: int,
+) -> tuple[list[Path], list[list[Path]]] | None:
+    """Divide the tree of :func:`watch_directories` into groups of similar size.
+
+    Returns (non-recursive directories, recursive roots of each group), or None
+    when the tree does not divide. ``known_folders`` (Vault-relative) only says
+    how heavy each subtree is; what gets registered is read from the disk now.
+    The heaviest subtree is opened, itself watched without recursion and its
+    children on their own, until none is worth more than half a group.
+    """
+    if parts < 2:
+        return None
+    below: Counter[str] = Counter()
+    total = 0
+    for folder in known_folders:
+        total += 1
+        while folder:
+            below[folder] += 1
+            folder = folder.rpartition("/")[0]
+    flat, recursive = watch_directories(root, found)
+
+    def weight(path: Path) -> int:
+        return total + 1 if path == root else max(1, below[path.relative_to(root).as_posix()])
+
+    heap = [(-weight(path), str(path)) for path in recursive]
+    heapq.heapify(heap)
+    limit = total / (2 * parts)
+    whole: list[tuple[int, str]] = []
+    for _ in range(_SPLIT_MAX_EXPANSIONS):
+        if not heap or -heap[0][0] <= limit:
+            break
+        size, value = heapq.heappop(heap)
+        children = _child_directories(Path(value))
+        if children is None:
+            # It cannot be listed, or holds a name only the scan can report:
+            # one recursive watch, which fails or not exactly as before.
+            whole.append((size, value))
+            continue
+        flat.append(Path(value))
+        for child in children:
+            heapq.heappush(heap, (-weight(child), str(child)))
+    units = sorted(whole + heap)
+    if len(units) < 2:
+        return None
+    groups: list[list[Path]] = [[] for _ in range(min(parts, len(units)))]
+    loads = [(0, index) for index in range(len(groups))]
+    for size, value in units:
+        load, index = heapq.heappop(loads)
+        groups[index].append(Path(value))
+        heapq.heappush(loads, (load - size, index))
+    return flat, groups
+
+
+def _child_directories(directory: Path) -> list[Path] | None:
+    """The folders right inside ``directory``; None when they cannot all be named."""
+    try:
+        with os.scandir(directory) as entries:
+            names = [entry.name for entry in entries if entry.is_dir(follow_symlinks=False)]
+    except OSError:
+        return None
+    if not all(is_storable_name(name) for name in names):
+        return None
+    return [directory / name for name in sorted(names)]
+
+
+def unregistered_directories(
+    root: Path, found: UnobservedPaths, flat: Iterable[Path], recursive: Iterable[Path],
+) -> set[Path]:
+    """Folders created between the listing of ``flat`` and its registration.
+
+    A folder watched without recursion reports a new child only once its watch
+    exists. One created earlier is in no group and raised no event: listed
+    again after the barrier, it goes through the usual handoff.
+    """
+    flat = list(flat)
+    covered = {*flat, *recursive, *(root / relative for relative in found.directories)}
+    missed: set[Path] = set()
+    for directory in flat:
+        try:
+            with os.scandir(directory) as entries:
+                missed.update(
+                    path for entry in entries
+                    if entry.is_dir(follow_symlinks=False) and is_storable_name(entry.name)
+                    and (path := directory / entry.name) not in covered
+                )
+        except OSError:
+            # Gone or unreadable since: its own watch reports it.
+            continue
+    return missed
+
+
 def still_unobserved(root: Path, found: UnobservedPaths) -> bool:
     """Whether every recorded path is still a problem.
 
@@ -341,11 +456,16 @@ class MergedWatch:
 
     The first item is produced once every observer has yielded its first tick
     (the registration barrier of ``awatch(..., yield_on_timeout=True)``); after
-    that, items come from whichever observer reports next.
+    that, items come from whichever observer reports next. ``after_barrier``
+    then runs once on a worker thread and adds its changes to that first item.
     """
 
-    def __init__(self, observers: Iterable[AsyncIterator[Any]]):
+    def __init__(
+        self, observers: Iterable[AsyncIterator[Any]],
+        after_barrier: Callable[[], set[Any]] | None = None,
+    ):
         self._observers = list(observers)
+        self._after_barrier = after_barrier
         self._queue: asyncio.Queue[tuple[int, Any, BaseException | None]] = asyncio.Queue()
         self._tasks: list[asyncio.Task[None]] = []
 
@@ -379,6 +499,8 @@ class MergedWatch:
                 index, changes = await self._take()
                 ready.add(index)
                 merged |= set(changes)
+            if self._after_barrier is not None:
+                merged |= await asyncio.to_thread(self._after_barrier)
             return merged
         _, changes = await self._take()
         return set(changes)

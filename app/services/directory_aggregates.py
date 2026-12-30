@@ -50,6 +50,8 @@ AGGREGATE_LISTING_STALE = "stale"
 # Full-rebuild contribution stream size. Keeps peak Python cardinality bounded
 # while folding into O(directories) rollups.
 REBUILD_CONTRIBUTION_BATCH_SIZE = 2_000
+# Changed folders of one bulk transition past which the Vault is rebuilt.
+REBUILD_DIRECTORY_THRESHOLD = 100
 
 _logger = logging.getLogger(__name__)
 _maintenance_lock = threading.Lock()
@@ -265,6 +267,21 @@ def mark_paths_dirty(connection: Any, vault_id: int, paths: Iterable[str]) -> No
             tracker.dirty_file_marks += 1
             directories.update(ancestor_directories(str(path)))
     _persist_dirty_directories(connection, int(vault_id), directories)
+
+
+def mark_changed_paths(connection: Any, vault_id: int, paths: Iterable[str]) -> None:
+    """Refresh the folders of an unbounded set of changed files.
+
+    Few folders are marked dirty; past ``REBUILD_DIRECTORY_THRESHOLD`` one
+    rebuild costs less than reading every descendant of each of them. No
+    changed file costs nothing (#930).
+    """
+    changed = [str(path) for path in paths if path]
+    directories = {directory for path in changed for directory in ancestor_directories(path)}
+    if len(directories) > REBUILD_DIRECTORY_THRESHOLD:
+        request_vault_rebuild(connection, vault_id)
+    else:
+        mark_paths_dirty(connection, vault_id, changed)
 
 
 def invalidate_for_confirmed_rename(
@@ -510,7 +527,7 @@ def _flush_isolated(connection: Any, vault_id: int) -> dict[str, int] | None:
     The work runs in a savepoint: a failing Vault rolls back only its own partial
     rows and keeps its durable dirty/rebuild marks for the next pass, while the
     remaining Vaults (and the worker tick that called us) proceed. Deadlock and
-    serialization victims still propagate so the whole unit is replayed.
+    serialization victims still propagate so the Vault's unit is replayed.
     """
     from .database_retry import is_retryable_transaction_error
     savepoint = "directory_aggregate_vault"
@@ -539,8 +556,8 @@ def process_directory_aggregate_maintenance(
 ) -> dict[str, int]:
     """Apply pending dirty/rebuild work (background worker / recovery path).
 
-    When ``connection`` is omitted, opens a short-lived ``db()`` handle. When
-    provided (tests or an outer transaction owner), uses that connection and
+    When ``connection`` is omitted, opens a short-lived ``db()`` handle per
+    Vault. When provided (tests or an outer transaction owner), uses that connection and
     does not commit/close it. Publishes one catalog revision per Vault that had
     work so open browsers converge via #227 invalidation without idle polling.
 
@@ -567,73 +584,83 @@ def process_directory_aggregate_maintenance(
     owner = object()
     claimed: list[int] = []
 
-    def _run(active: Any) -> None:
-        if vault_id is not None:
-            vault_ids = [int(vault_id)]
+    def _pending_vaults(active: Any) -> list[int]:
+        status_rows = active.execute(
+            """
+            SELECT vault_id FROM directory_aggregate_status
+            WHERE status=%s
+            """,
+            (STATUS_REBUILD_REQUIRED,),
+        ).fetchall()
+        dirty_rows = active.execute(
+            "SELECT DISTINCT vault_id FROM directory_aggregate_dirty"
+        ).fetchall()
+        return sorted({int(row["vault_id"]) for row in (*status_rows, *dirty_rows)})
+
+    def _claim(vid: int) -> bool:
+        if not _try_claim_vault_maintenance(vid, owner):
+            totals["skipped_vaults"] += 1
+            return False
+        if vid not in claimed:
+            claimed.append(vid)
+        return True
+
+    def _flush_vault(
+        active: Any, vid: int,
+    ) -> tuple[dict[str, int] | None, dict[str, Any] | None]:
+        """One claimed Vault's flush and its revision, on ``active``."""
+        if vault_id is None:
+            result = _flush_isolated(active, vid)
         else:
-            status_rows = active.execute(
-                """
-                SELECT vault_id FROM directory_aggregate_status
-                WHERE status=%s
-                """,
-                (STATUS_REBUILD_REQUIRED,),
-            ).fetchall()
-            dirty_rows = active.execute(
-                "SELECT DISTINCT vault_id FROM directory_aggregate_dirty"
-            ).fetchall()
-            vault_ids = sorted(
-                {
-                    int(row["vault_id"])
-                    for row in (*status_rows, *dirty_rows)
-                }
+            result = flush_directory_aggregates(active, vault_id=vid)
+        event = None
+        if publish and result is not None and (
+            result["rebuilt_directories"] or result["full_rebuilds"]
+        ):
+            event = record_catalog_revision(
+                active,
+                vault_id=vid,
+                reason="directory_aggregates",
+                invalidate=("files",),
+                flush_aggregates=False,
             )
-        for vid in vault_ids:
-            if not _try_claim_vault_maintenance(vid, owner):
-                totals["skipped_vaults"] += 1
-                continue
-            if vid not in claimed:
-                claimed.append(vid)
-            if vault_id is None:
-                result = _flush_isolated(active, vid)
-                if result is None:
-                    totals["skipped_vaults"] += 1
-                    continue
-            else:
-                result = flush_directory_aggregates(active, vault_id=vid)
-            totals["rebuilt_directories"] += int(result["rebuilt_directories"])
-            totals["full_rebuilds"] += int(result["full_rebuilds"])
-            totals["dirty_file_marks"] += int(result["dirty_file_marks"])
-            totals["vaults"] += 1
-            if publish and (
-                result["rebuilt_directories"] or result["full_rebuilds"]
-            ):
-                published_events.append(
-                    record_catalog_revision(
-                        active,
-                        vault_id=vid,
-                        reason="directory_aggregates",
-                        invalidate=("files",),
-                        flush_aggregates=False,
-                    )
-                )
+        return result, event
+
+    def _account(result: dict[str, int] | None, event: dict[str, Any] | None) -> None:
+        if result is None:
+            totals["skipped_vaults"] += 1
+            return
+        for key in ("rebuilt_directories", "full_rebuilds", "dirty_file_marks"):
+            totals[key] += int(result[key])
+        totals["vaults"] += 1
+        if event is not None:
+            published_events.append(event)
 
     @retry_database_unit
-    def run_owned() -> None:
-        # Retry the whole owned transaction, discarding uncommitted outputs.
-        published_events.clear()
-        for key in totals:
-            totals[key] = 0
+    def _flush_owned(vid: int) -> tuple[dict[str, int] | None, dict[str, Any] | None]:
+        # Rollup plans are serial (#707): every application connection
+        # starts with max_parallel_workers_per_gather=0 (#718).
         with owned_connection(db()) as owned:
-            # Rollup plans are serial (#707): every application connection
-            # starts with max_parallel_workers_per_gather=0 (#718).
-            _run(owned)
+            return _flush_vault(owned, vid)
+
+    @retry_database_unit
+    def _pending_owned() -> list[int]:
+        with owned_connection(db()) as owned:
+            return _pending_vaults(owned)
 
     try:
         if connection is not None:
             # Never replay work inside a caller-owned/possibly aborted handle.
-            _run(connection)
+            for vid in [int(vault_id)] if vault_id is not None else _pending_vaults(connection):
+                if _claim(vid):
+                    _account(*_flush_vault(connection, vid))
         else:
-            run_owned()
+            # One transaction per Vault (#930): in one for the whole sweep, the
+            # row of a Vault already written stayed locked while the rollups of
+            # the next one were read, for seconds, and its scan waited.
+            for vid in [int(vault_id)] if vault_id is not None else _pending_owned():
+                if _claim(vid):
+                    _account(*_flush_owned(vid))
 
         if publish:
             for event in published_events:
@@ -721,17 +748,24 @@ def _delete_claimed_dirty_rows(
     *,
     vault_id: int,
     claims: Iterable[tuple[int, str, str]],
-) -> None:
-    """Delete observed identities only: a late commit's mark was not claimed."""
+) -> set[str]:
+    """Delete observed identities only: a late commit's mark was not claimed.
+
+    Returns the directories of the marks this call deleted. A claimed mark that
+    is gone was consumed by a flush that claimed it as well and committed first.
+    """
     identities = sorted({(path, mark_id) for vid, path, mark_id in claims if vid == vault_id})
+    deleted: set[str] = set()
     for offset in range(0, len(identities), 500):
         batch = identities[offset : offset + 500]
         placeholders = ", ".join(["(%s, %s)"] * len(batch))
-        connection.execute(
+        deleted.update(str(row["path"]) for row in connection.execute(
             f"""DELETE FROM directory_aggregate_dirty
-                WHERE vault_id=%s AND (path, mark_id) IN ({placeholders})""",
+                WHERE vault_id=%s AND (path, mark_id) IN ({placeholders})
+                RETURNING path""",
             (int(vault_id), *(value for identity in batch for value in identity)),
-        )
+        ).fetchall())
+    return deleted
 
 
 def flush_directory_aggregates(
@@ -754,7 +788,7 @@ def flush_directory_aggregates(
     if vault_id is None:
         status_rows = connection.execute(
             """
-            SELECT vault_id FROM directory_aggregate_status
+            SELECT vault_id, updated_at FROM directory_aggregate_status
             WHERE status=%s
             """,
             (STATUS_REBUILD_REQUIRED,),
@@ -762,7 +796,7 @@ def flush_directory_aggregates(
     else:
         status_rows = connection.execute(
             """
-            SELECT vault_id FROM directory_aggregate_status
+            SELECT vault_id, updated_at FROM directory_aggregate_status
             WHERE vault_id=%s AND status=%s
             """,
             (int(vault_id), STATUS_REBUILD_REQUIRED),
@@ -805,6 +839,13 @@ def flush_directory_aggregates(
             for directory in unique_dirs
         ]
 
+    # The whole-Vault rollups of a rebuild as well (#930): every full scan ends
+    # with one, which read every file of the Vault with its row locked.
+    requested = {int(row["vault_id"]): row["updated_at"] for row in status_rows}
+    vault_rollups = {
+        vid: _compute_vault_rollups(connection, vid) for vid in sorted(rebuild_vaults)
+    }
+
     # Vault row BEFORE the first aggregate/status write (#485). Claims above
     # are reads and remain valid by design: only claimed mark identities are
     # deleted, so marks committed while we wait for the lock survive.
@@ -815,26 +856,45 @@ def flush_directory_aggregates(
     rebuilt_dirs = 0
     full_rebuilds = 0
     for vid in sorted(rebuild_vaults):
+        if vid not in tracker.rebuild_vaults:
+            # Another request (such as a policy change) or another rebuild
+            # committed since the files were read: these rollups may predate
+            # it. Every such writer holds the Vault row, so the status is now
+            # settled. Leave it, and the claimed marks, to the next flush.
+            status = _status_row(connection, vid)
+            if (status is None or status["status"] != STATUS_REBUILD_REQUIRED
+                    or status["updated_at"] != requested.get(vid)):
+                continue
         rebuild_vault_directory_aggregates(
             connection,
             vid,
             dirty_cutoff=cutoff,
             dirty_claims=claimed_dirty,
+            rollups=vault_rollups[vid],
         )
         full_rebuilds += 1
 
+    own_marks = {(vid, path) for vid, path in tracker_dirty}
     for vid in by_vault:
-        for directory, rollup in rollups[vid]:
-            directory = directory.strip().strip("/")
-            if directory:  # The Vault root has no rollup row.
-                _write_directory_rollup(connection, vid, directory, rollup)
-            rebuilt_dirs += 1
-        _delete_claimed_dirty_rows(
+        # A directory none of whose claimed marks is left was refreshed by a
+        # flush that read it later than this one: writing now would put an
+        # older rollup back, with no mark to correct it.
+        settled = _delete_claimed_dirty_rows(
             connection,
             vault_id=vid,
             claims=claimed_dirty,
         )
-        _mark_status(connection, vid, STATUS_READY)
+        fresh = {
+            directory.strip().strip("/"): rollup for directory, rollup in rollups[vid]
+            if directory in settled or (vid, directory) in own_marks
+        }
+        rebuilt_dirs += len(fresh)
+        fresh.pop("", None)  # The Vault root has no rollup row.
+        _write_rollups(connection, vid, fresh)
+        status = _status_row(connection, vid)
+        # A rebuild requested since the claims were read stays requested.
+        if status is None or status["status"] == STATUS_READY:
+            _mark_status(connection, vid, STATUS_READY)
 
     if vault_id is None:
         tracker.clear()
@@ -859,12 +919,14 @@ def rebuild_vault_directory_aggregates(
     *,
     dirty_cutoff: str | None = None,
     dirty_claims: Iterable[tuple[int, str, str]] | None = None,
+    rollups: Mapping[str, "_DirectoryRollup"] | None = None,
 ) -> int:
-    """Replace every directory aggregate row for ``vault_id`` from the catalog.
+    """Make every directory aggregate row of ``vault_id`` match the catalog.
 
-    Streams visible file contributions in bounded batches and folds each batch
-    into per-directory rollups. Peak Python cardinality is O(batch + dirs),
-    never a full descendant materialization. Dirty rows newer than
+    ``rollups`` are those of :func:`_compute_vault_rollups`, read by the caller
+    before it locked the Vault row; without them they are read here. Only the
+    rows that differ are written, in batches; one statement stamps the others
+    as confirmed now. Dirty rows newer than
     ``dirty_cutoff`` (default: now at rebuild start) are preserved so concurrent
     transactions that commit after the claim remain durable for the next flush,
     including marks whose timestamp predates the rebuild.
@@ -873,18 +935,24 @@ def rebuild_vault_directory_aggregates(
     claims = list(dirty_claims) if dirty_claims is not None else _claim_dirty_rows(
         connection, vault_id=int(vault_id), cutoff=cutoff
     )
+    rolled = rollups if rollups is not None else _compute_vault_rollups(connection, vault_id)
+    stored = {
+        str(row["path"]): tuple(row[column] for column in _ROLLUP_COLUMNS)
+        for row in connection.execute(
+            f"SELECT path, {', '.join(_ROLLUP_COLUMNS)} FROM directory_aggregates WHERE vault_id=%s",
+            (int(vault_id),),
+        ).fetchall()
+    }
+    changed: dict[str, _DirectoryRollup | None] = {
+        directory: rollup for directory, rollup in rolled.items()
+        if stored.get(directory) != _rollup_values(rollup)
+    }
+    changed.update((directory, None) for directory in stored if directory not in rolled)
     connection.execute(
-        "DELETE FROM directory_aggregates WHERE vault_id=%s",
-        (int(vault_id),),
+        "UPDATE directory_aggregates SET updated_at=%s WHERE vault_id=%s",
+        (_now(), int(vault_id)),
     )
-    rolled: dict[str, _DirectoryRollup] = {}
-    for batch in _iter_visible_file_contribution_batches(connection, vault_id):
-        for contribution in batch:
-            for directory in ancestor_directories(contribution.path):
-                rollup = rolled.setdefault(directory, _DirectoryRollup())
-                rollup.add(contribution)
-    for directory, rollup in rolled.items():
-        _upsert_rollup(connection, vault_id, directory, rollup)
+    _write_rollups(connection, vault_id, changed)
     _delete_claimed_dirty_rows(
         connection,
         vault_id=int(vault_id),
@@ -897,6 +965,22 @@ def rebuild_vault_directory_aggregates(
     }
     tracker.rebuild_vaults.discard(int(vault_id))
     return len(rolled)
+
+
+def _compute_vault_rollups(connection: Any, vault_id: int) -> dict[str, "_DirectoryRollup"]:
+    """Every directory's rollup, read from the catalog; no write, no row lock.
+
+    Streams visible file contributions in bounded batches and folds each batch
+    into per-directory rollups. Peak Python cardinality is O(batch + dirs),
+    never a full descendant materialization.
+    """
+    rolled: dict[str, _DirectoryRollup] = {}
+    for batch in _iter_visible_file_contribution_batches(connection, vault_id):
+        for contribution in batch:
+            for directory in ancestor_directories(contribution.path):
+                rollup = rolled.setdefault(directory, _DirectoryRollup())
+                rollup.add(contribution)
+    return rolled
 
 
 def _mark_status(connection: Any, vault_id: int, status: str) -> None:
@@ -1079,33 +1163,6 @@ def _contribution_from_row(row: Mapping[str, Any]) -> _FileContribution | None:
     )
 
 
-def _rebuild_directory(connection: Any, vault_id: int, directory: str) -> None:
-    """Refresh one directory rollup via SQL aggregation (no descendant list)."""
-    directory = (directory or "").strip().strip("/")
-    if not directory:
-        return
-    _write_directory_rollup(
-        connection, vault_id, directory,
-        _compute_directory_rollup(connection, vault_id, directory),
-    )
-
-
-def _write_directory_rollup(
-    connection: Any, vault_id: int, directory: str, rollup: "_DirectoryRollup | None",
-) -> None:
-    """Store a computed rollup; ``None`` (no visible descendants) drops the row."""
-    if rollup is None:
-        connection.execute(
-            """
-            DELETE FROM directory_aggregates
-            WHERE vault_id=%s AND path=%s
-            """,
-            (int(vault_id), directory),
-        )
-        return
-    _upsert_rollup(connection, vault_id, directory, rollup)
-
-
 def _compute_directory_rollup(
     connection: Any, vault_id: int, directory: str,
 ) -> "_DirectoryRollup | None":
@@ -1192,81 +1249,58 @@ def _compute_directory_rollup(
     return rollup
 
 
-def _upsert_rollup(
-    connection: Any,
-    vault_id: int,
-    directory: str,
-    rollup: _DirectoryRollup,
-) -> None:
-    parent_path, name = parent_and_name(directory)
-    storage_json = json.dumps(
+# The rollup's columns, in the order of ``_rollup_values``.
+_ROLLUP_COLUMNS = (
+    "item_count", "total_size", "local_size", "cloud_size",
+    *_STATE_COLUMNS.values(), *_ACTION_COLUMNS.values(), "storage_class_counts",
+)
+# Directories written by one statement.
+ROLLUP_WRITE_BATCH_SIZE = 500
+
+
+def _rollup_values(rollup: _DirectoryRollup) -> tuple[Any, ...]:
+    return (
+        rollup.item_count, rollup.total_size, rollup.local_size, rollup.cloud_size,
+        *(int(rollup.state_counts.get(state, 0)) for state in _STATE_COLUMNS),
+        *(int(rollup.action_counts.get(action, 0)) for action in _ACTION_COLUMNS),
         rollup.storage_classes,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
     )
-    connection.execute(
-        """
-        INSERT INTO directory_aggregates(
-            vault_id, path, parent_path, name,
-            item_count, total_size, local_size, cloud_size,
-            state_pending, state_cloud_only, state_protected, state_problem, state_unconfirmed,
-            state_excluded, state_unsupported,
-            action_upload, action_recover, action_free_space,
-            action_cloud_purge, storage_class_counts, updated_at
-        ) VALUES (
-            %s, %s, %s, %s,
-            %s, %s, %s, %s,
-            %s, %s, %s, %s, %s,
-            %s, %s,
-            %s, %s, %s,
-            %s, %s::jsonb, %s
+
+
+def _write_rollups(
+    connection: Any, vault_id: int, rollups: Mapping[str, "_DirectoryRollup | None"],
+) -> None:
+    """Store computed rollups in batches; ``None`` (no visible descendants) drops the row."""
+    gone = sorted(directory for directory, rollup in rollups.items() if rollup is None)
+    if gone:
+        connection.execute(
+            "DELETE FROM directory_aggregates WHERE vault_id=%s AND path = ANY(%s::text[])",
+            (int(vault_id), gone),
         )
-        ON CONFLICT(vault_id, path) DO UPDATE SET
-            parent_path=excluded.parent_path,
-            name=excluded.name,
-            item_count=excluded.item_count,
-            total_size=excluded.total_size,
-            local_size=excluded.local_size,
-            cloud_size=excluded.cloud_size,
-            state_pending=excluded.state_pending,
-            state_cloud_only=excluded.state_cloud_only,
-            state_protected=excluded.state_protected,
-            state_problem=excluded.state_problem,
-            state_unconfirmed=excluded.state_unconfirmed,
-            state_excluded=excluded.state_excluded,
-            state_unsupported=excluded.state_unsupported,
-            action_upload=excluded.action_upload,
-            action_recover=excluded.action_recover,
-            action_free_space=excluded.action_free_space,
-            action_cloud_purge=excluded.action_cloud_purge,
-            storage_class_counts=excluded.storage_class_counts,
-            updated_at=excluded.updated_at
-        """,
-        (
-            int(vault_id),
-            directory,
-            parent_path,
-            name,
-            rollup.item_count,
-            rollup.total_size,
-            rollup.local_size,
-            rollup.cloud_size,
-            int(rollup.state_counts.get("pending", 0)),
-            int(rollup.state_counts.get("cloud_only", 0)),
-            int(rollup.state_counts.get("protected", 0)),
-            int(rollup.state_counts.get("problem", 0)),
-            int(rollup.state_counts.get("unconfirmed", 0)),
-            int(rollup.state_counts.get("excluded", 0)),
-            int(rollup.state_counts.get("unsupported", 0)),
-            int(rollup.action_counts.get("upload", 0)),
-            int(rollup.action_counts.get("recover", 0)),
-            int(rollup.action_counts.get("free-space", 0)),
-            int(rollup.action_counts.get("cloud-purge", 0)),
-            storage_json,
-            _now(),
-        ),
+    present = sorted(
+        ((directory, rollup) for directory, rollup in rollups.items() if rollup is not None),
+        key=lambda item: item[0],
     )
+    columns = ("path", "parent_path", "name", *_ROLLUP_COLUMNS)
+    types = {"path": "text", "parent_path": "text", "name": "text", "storage_class_counts": "jsonb"}
+    arrays = ", ".join(f"%s::{types.get(column, 'bigint')}[]" for column in columns)
+    for offset in range(0, len(present), ROLLUP_WRITE_BATCH_SIZE):
+        rows = [
+            (directory, *parent_and_name(directory), *_rollup_values(rollup)[:-1],
+             json.dumps(rollup.storage_classes, ensure_ascii=False, sort_keys=True,
+                        separators=(",", ":")))
+            for directory, rollup in present[offset : offset + ROLLUP_WRITE_BATCH_SIZE]
+        ]
+        connection.execute(
+            f"""
+            INSERT INTO directory_aggregates(vault_id, updated_at, {", ".join(columns)})
+            SELECT %s, %s::timestamptz, s.*
+            FROM unnest({arrays}) AS s({", ".join(columns)})
+            ON CONFLICT(vault_id, path) DO UPDATE SET
+                {", ".join(f"{column}=excluded.{column}" for column in ("updated_at", *columns[1:]))}
+            """,
+            (int(vault_id), _now(), *(list(values) for values in zip(*rows))),
+        )
 
 
 def stopped_upload_counts(
