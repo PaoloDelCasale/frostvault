@@ -1,4 +1,4 @@
-fastapi==0.169.0
+fastapi==0.169.1
 starlette==1.11.2
 # The response models use the MISSING sentinel, experimental in this release:
 # pinned so that an image build cannot pick up a release that changed it.
